@@ -7,6 +7,30 @@ APP_DIR = Path(__file__).resolve().parents[1]
 DONNEES = APP_DIR / "donnees"  # lecture seule
 PROFILS = APP_DIR / "profils"
 
+# Thèmes du bouton clair / sombre ; les valeurs claires reprennent `.streamlit/config.toml`.
+THEMES = {
+    "light": {
+        "theme.base": "light",
+        "theme.primaryColor": "#2563EB",
+        "theme.backgroundColor": "#FFFFFF",
+        "theme.secondaryBackgroundColor": "#F4F7FB",
+        "theme.textColor": "#182334",
+        "theme.borderColor": "#E2E8F0",
+        "theme.dataframeHeaderBackgroundColor": "#ECF2FA",
+        "theme.sidebar.backgroundColor": "#F4F7FB",
+    },
+    "dark": {
+        "theme.base": "dark",
+        "theme.primaryColor": "#2563EB",
+        "theme.backgroundColor": "#0F1623",
+        "theme.secondaryBackgroundColor": "#1A2435",
+        "theme.textColor": "#E6ECF5",
+        "theme.borderColor": "#2C3A52",
+        "theme.dataframeHeaderBackgroundColor": "#223049",
+        "theme.sidebar.backgroundColor": "#151E2E",
+    },
+}
+
 # Lecture des fichiers
 FICHIER_MAX_MO = 200
 SNIFF_OCTETS = 64 * 1024

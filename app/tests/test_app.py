@@ -1,4 +1,5 @@
 import pytest
+from streamlit import config as options_streamlit
 from streamlit.testing.v1 import AppTest
 
 from explorateur import config
@@ -65,3 +66,24 @@ def test_vue_sans_campagne(module, titre):
     assert not app.exception
     assert app.title[0].value == titre
     assert app.info[0].value.startswith(SANS_CAMPAGNE)
+
+
+def test_bouton_theme(dossiers):
+    initiales = {option: options_streamlit.get_option(option) for option in config.THEMES["light"]}
+    try:
+        options_streamlit.set_option("theme.base", "light")
+        app = lancer()
+
+        app.sidebar.button(key="bouton_theme").click().run()
+
+        assert not app.exception
+        assert options_streamlit.get_option("theme.base") == "dark"
+        assert app.sidebar.button(key="bouton_theme").label == "Mode clair"
+
+        app.sidebar.button(key="bouton_theme").click().run()
+
+        assert options_streamlit.get_option("theme.base") == "light"
+        assert app.sidebar.button(key="bouton_theme").label == "Mode sombre"
+    finally:
+        for option, valeur in initiales.items():
+            options_streamlit.set_option(option, valeur)
