@@ -1,0 +1,1665 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explorateur de données — maquette (données fictives)</title>
+<!--
+  MAQUETTE INTERACTIVE de l'« Explorateur de données » (application Streamlit de référence).
+  - Un seul fichier, autonome : aucun appel réseau, aucune bibliothèque, aucune police web.
+  - Toutes les données sont FICTIVES (deux campagnes générées en JavaScript, graine fixe).
+  - Les réponses de « Claude » sont SIMULÉES : aucun appel à Claude Code.
+  - Les décisions (associations, valeurs invalides, identifiants) restent en mémoire :
+    recharger la page remet la maquette à zéro.
+  Organisation du script :
+    1. Utilitaires            2. Données fictives        3. Profils de colonnes
+    4. Préparation (moteur)   5. Analyses (7 onglets)    6. Questionner (composeur, réponses simulées)
+    7. Mini-cadre d'interface (widgets façon Streamlit)  8. Graphiques SVG
+    9. Pages                 10. Coque (barre latérale, navigation, événements)
+-->
+<style>
+/* ===== Thème : valeurs reprises de .streamlit/config.toml ===== */
+:root{
+  --p:#2563EB; --p-soft:#E8EFFD; --bg:#FFFFFF; --bg2:#F4F7FB; --tx:#182334; --bd:#E2E8F0;
+  --hd:#ECF2FA; --mu:rgba(24,35,52,.6); --r:.5rem;
+  --info-bg:#EAF1FD; --info-tx:#1F55D8; --ok-bg:#E8F6EC; --ok-tx:#17703A;
+  --err-bg:#FDEDEE; --err-tx:#B4232C; --warn-bg:#FFF7DF; --warn-tx:#8A5300;
+  --mono:"Source Code Pro",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx)}
+body{font-family:"Source Sans 3","Source Sans Pro",-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:16px;line-height:1.6}
+button,input,select,textarea{font:inherit;color:inherit}
+p{margin:0}
+/* ===== Coque : barre latérale, navigation en haut, zone principale ===== */
+#app{display:flex;height:100vh;overflow:hidden}
+#sidebar{width:300px;flex:none;background:var(--bg2);border-right:1px solid var(--bd);padding:92px 30px 30px;height:100vh;overflow:auto}
+#sidebar h1{font-size:1.5rem;font-weight:600;line-height:1.2;margin:0 0 4px}
+#mainwrap{flex:1;min-width:0;height:100vh;overflow-y:auto}
+#topnav{height:58px;display:flex;align-items:center;gap:4px;padding:0 16px;position:sticky;top:0;background:#fff;z-index:30}
+#topnav a{font-size:14px;padding:3px 8px;border-radius:var(--r);color:var(--tx);text-decoration:none;cursor:pointer;white-space:nowrap}
+#topnav a:hover{background:var(--bg2)}
+#topnav a.on{background:#E9EEF5;font-weight:600}
+#topnav .note{margin-left:auto;font-size:12px;color:var(--mu)}
+#main{padding:62px 80px 96px}
+/* ===== Mise en page : blocs verticaux et colonnes ===== */
+.v{display:flex;flex-direction:column;gap:1rem;min-width:0}
+.row{display:flex;gap:1rem;width:100%}
+.row>.col{min-width:0;display:flex;flex-direction:column;gap:1rem}
+.al-center{align-items:center}.al-bottom{align-items:flex-end}.al-top{align-items:flex-start}
+.hrow{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
+/* ===== Textes ===== */
+h1.title{font-size:2.75rem;font-weight:700;line-height:1.2;margin:0;padding:1.25rem 0 .5rem;letter-spacing:-.005em}
+h3.sub{font-size:1.75rem;font-weight:600;line-height:1.2;margin:0;padding:.75rem 0 .25rem;display:flex;align-items:center;gap:6px}
+h5{font-size:1rem;font-weight:600;margin:.4rem 0 .1rem}
+.cap{font-size:14px;color:var(--mu);line-height:1.6}
+.md{line-height:1.6}.md ul,.md ol{margin:.2rem 0;padding-left:1.4rem}.md p+p{margin-top:.6rem}
+code.inl{font-family:var(--mono);font-size:.8em;background:var(--bg2);color:#158237;padding:.1em .3em;border-radius:4px}
+.badge{display:inline-block;background:var(--p-soft);color:#1E4FD0;border-radius:4px;padding:0 5px;font-size:14px;line-height:1.5}
+.blue{color:var(--info-tx)}.orange{color:#C2410C}
+hr.div{border:0;border-top:1px solid var(--bd);margin:1rem 0 .5rem;width:100%}
+.none{color:#9AA3AF}
+/* ===== Infobulles (paramètre help) ===== */
+.tip{position:relative;display:inline-flex;align-items:center;color:var(--mu);cursor:help;vertical-align:middle}
+.tipbox{display:none;position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:max-content;max-width:340px;background:#fff;color:var(--tx);border:1px solid var(--bd);box-shadow:0 4px 16px rgba(24,35,52,.14);border-radius:var(--r);padding:8px 12px;font-size:14px;font-weight:400;line-height:1.5;z-index:60;white-space:normal;text-align:left;letter-spacing:0}
+.tip:hover>.tipbox,.tip:focus>.tipbox{display:block}
+.ic{fill:currentColor;flex:none}
+/* ===== Libellés de widgets ===== */
+.w{display:flex;flex-direction:column;gap:4px;min-width:0}
+.wlabel{font-size:14px;display:flex;align-items:center;gap:6px;line-height:1.35;min-height:20px}
+/* ===== Boutons ===== */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:4px 12px;border:1px solid var(--bd);background:#fff;border-radius:var(--r);font-size:14px;cursor:pointer;line-height:1.4;white-space:nowrap;align-self:flex-start;max-width:100%}
+.btn:hover:not(:disabled){border-color:var(--p);color:var(--p)}
+.btn.primary{background:var(--p);border-color:var(--p);color:#fff}
+.btn.primary:hover:not(:disabled){background:#1D4ED8;color:#fff}
+.btn.tertiary{border-color:transparent;background:none;padding:0 2px;min-height:0;color:var(--tx);font-size:16px}
+.btn.tertiary:hover{color:var(--p)}
+.btn.icon{width:40px;padding:0}.btn.small{min-height:34px;width:34px}
+.btn.stretch{width:100%;align-self:stretch}
+.btn:disabled{color:#A0A7B2;cursor:not-allowed;background:#fff;border-color:var(--bd)}
+.btn.primary:disabled{background:#AFC4F6;border-color:#AFC4F6;color:#fff}
+/* ===== Champs ===== */
+.sel{appearance:none;-webkit-appearance:none;width:100%;height:40px;border:1px solid transparent;background:var(--bg2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='20'%3E%3Cpath d='M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z' fill='%23182334'/%3E%3C/svg%3E") no-repeat right 10px center;border-radius:var(--r);padding:0 36px 0 9px;font-size:14px;cursor:pointer;text-overflow:ellipsis}
+#sidebar .sel{background-color:#fff;border-color:var(--bd)}
+.sel:focus,.inp:focus,.ta:focus{outline:none;border-color:var(--p)}
+.sel:disabled{color:#A0A7B2;cursor:not-allowed}
+.inp{width:100%;height:40px;border:1px solid transparent;background:var(--bg2);border-radius:var(--r);padding:0 10px;font-size:14px}
+.search{position:relative}.search .ic{position:absolute;left:10px;top:12px;color:var(--mu)}.search .inp{padding-left:36px;border-color:var(--bd)}
+.ta{width:100%;border:1px solid var(--bd);background:var(--bg2);border-radius:var(--r);padding:10px 12px;font-size:14px;resize:vertical;line-height:1.5}
+.num{display:flex;height:40px;background:var(--bg2);border-radius:var(--r);border:1px solid transparent}
+.num input{flex:1;min-width:0;border:0;background:none;padding:0 10px;font-size:14px}
+.num input:focus{outline:none}.num button{width:32px;border:0;background:none;cursor:pointer;font-size:18px;line-height:1}
+.num button:hover{background:#E7ECF3}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;min-height:24px}
+.chk input{width:16px;height:16px;accent-color:var(--p);margin:0}
+/* Contrôle segmenté */
+.seg{display:inline-flex;align-self:flex-start}
+.seg button{height:34px;padding:0 16px;border:1px solid var(--bd);background:#fff;font-size:14px;cursor:pointer;margin-left:-1px;white-space:nowrap}
+.seg button:first-child{border-radius:var(--r) 0 0 var(--r);margin-left:0}.seg button:last-child{border-radius:0 var(--r) var(--r) 0}
+.seg button.on{background:var(--p-soft);border-color:var(--p);color:var(--p);position:relative;z-index:1}
+.seg button:hover:not(.on){color:var(--p)}
+/* Sélection multiple */
+.ms{position:relative}.ms.popwrap{align-self:stretch;width:100%}
+.msbox{min-height:40px;background:var(--bg2);border-radius:var(--r);padding:4px 60px 4px 6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;cursor:pointer;position:relative;border:1px solid transparent}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--p);color:#fff;border-radius:4px;font-size:14px;padding:1px 8px;line-height:1.6;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.chip b{font-weight:400;cursor:pointer;font-size:15px}
+.msph{font-size:14px;color:var(--mu);padding-left:4px}
+.msctl{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:flex;gap:6px;align-items:center;color:#5d6675}
+.msdrop{position:absolute;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--bd);border-radius:var(--r);box-shadow:0 6px 20px rgba(24,35,52,.14);max-height:260px;overflow:auto;z-index:40;padding:4px 0}
+.msdrop div{padding:6px 12px;font-size:14px;cursor:pointer}.msdrop div:hover{background:var(--bg2)}
+.msdrop .vide{color:var(--mu);cursor:default}
+/* ===== Indicateurs (st.metric) ===== */
+.metric .ml{font-size:14px;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}
+.metric .ml span.t{overflow:hidden;text-overflow:ellipsis}
+.metric .mv{font-size:2.25rem;line-height:1.3;white-space:nowrap}
+/* ===== Alertes ===== */
+.alert{border-radius:var(--r);padding:14px 16px;font-size:16px;line-height:1.5}
+.alert.info{background:var(--info-bg);color:var(--info-tx)}.alert.success{background:var(--ok-bg);color:var(--ok-tx)}
+.alert.error{background:var(--err-bg);color:var(--err-tx)}.alert.warning{background:var(--warn-bg);color:var(--warn-tx)}
+/* ===== Conteneurs ===== */
+.card{border:1px solid var(--bd);border-radius:var(--r);padding:16px}
+.exp{border:1px solid var(--bd);border-radius:var(--r);background:#fff}
+.exp>.eh{display:flex;align-items:center;gap:8px;padding:8px 16px;font-size:14px;cursor:pointer;user-select:none;border-radius:var(--r)}
+.exp.open>.eh{background:var(--hd);border-bottom:1px solid var(--bd);border-radius:var(--r) var(--r) 0 0}
+.exp>.eh:hover{color:var(--p)}
+.exp>.eb{padding:16px}
+.popwrap{position:relative;display:inline-flex;align-self:flex-start}
+.pop{position:absolute;top:calc(100% + 6px);left:0;background:#fff;border:1px solid var(--bd);border-radius:var(--r);box-shadow:0 6px 24px rgba(24,35,52,.16);padding:12px;z-index:45;min-width:260px;max-width:620px;width:max-content}
+.pop.right{left:auto;right:0}
+pre.code{margin:0;background:var(--bg2);border-radius:var(--r);padding:12px 14px;font-family:var(--mono);font-size:13px;white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto;line-height:1.5}
+/* ===== Tableaux de données (st.dataframe) ===== */
+.df{border:1px solid var(--bd);border-radius:var(--r);overflow:auto;max-height:390px;font-size:14px}
+.df table{border-collapse:collapse;width:100%}
+.df th{position:sticky;top:0;background:var(--hd);color:#5B6779;font-weight:400;text-align:left;padding:6px 8px;white-space:nowrap;border-right:1px solid var(--bd);z-index:1}
+.df td{padding:6px 8px;border-top:1px solid var(--bd);border-right:1px solid var(--bd);white-space:nowrap;height:35px}
+.df td.n{text-align:right;font-variant-numeric:tabular-nums}
+.df th:last-child,.df td:last-child{border-right:0}
+/* Ligne de « tableau » faite de colonnes (Préparer) */
+.th{font-weight:600}
+/* ===== Onglets ===== */
+.tabs{display:flex;gap:16px;border-bottom:1px solid var(--bd);overflow-x:auto}
+.tabs button{border:0;background:none;padding:6px 0 8px;font-size:14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tabs button.on{color:var(--p);border-bottom-color:var(--p)}
+.tabs button:hover{color:var(--p)}
+/* ===== Conversation ===== */
+.chat{display:flex;gap:8px;align-items:flex-start;padding:16px;border-radius:var(--r)}
+.chat.user{background:var(--bg2)}
+.av{width:32px;height:32px;border-radius:6px;flex:none;display:flex;align-items:center;justify-content:center;color:#fff}
+.av.assistant{background:#EA6A2E}.av.user{background:var(--p)}
+.chatbody{flex:1;min-width:0}
+.convo{border:1px solid var(--bd);border-radius:var(--r);height:520px;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:0}
+.spin{display:inline-flex;align-items:center;gap:10px;font-size:14px}
+.spin:before{content:"";width:16px;height:16px;border:2px solid #C9D6F5;border-top-color:var(--p);border-radius:50%;animation:tour .8s linear infinite}
+@keyframes tour{to{transform:rotate(360deg)}}
+.prog{height:8px;background:var(--bg2);border-radius:4px;overflow:hidden}.prog>div{height:100%;background:var(--p);border-radius:4px;min-width:4px}
+.attente{opacity:.55;pointer-events:none}
+/* ===== Graphiques ===== */
+svg.chart{width:100%;height:auto;display:block;font-family:inherit}
+svg.chart text{fill:#5B6779;font-size:12px}
+svg.chart .tt{font-size:14px}
+svg.chart .ct{fill:var(--tx);font-size:16px;font-weight:600}
+/* ===== Boîte de dialogue et toasts ===== */
+#overlay{position:fixed;inset:0;background:rgba(24,35,52,.38);display:none;align-items:flex-start;justify-content:center;z-index:80;overflow:auto;padding:48px 16px}
+#overlay.on{display:flex}
+.dialog{background:#fff;border-radius:12px;width:min(1280px,100%);padding:24px;box-shadow:0 12px 40px rgba(0,0,0,.2);position:relative}
+.dialog h2{font-size:1.5rem;font-weight:600;margin:0 0 8px}
+.dialog .x{position:absolute;right:18px;top:18px;border:0;background:none;cursor:pointer;padding:6px;border-radius:6px}
+.dialog .x:hover{background:var(--bg2)}
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:90}
+.toast{background:#fff;border:1px solid var(--bd);box-shadow:0 6px 20px rgba(24,35,52,.16);border-radius:var(--r);padding:14px 18px;font-size:14px;min-width:260px;max-width:420px;animation:entre .2s ease-out}
+@keyframes entre{from{transform:translateY(10px);opacity:0}}
+@media (max-width:900px){#sidebar{display:none}#main{padding:40px 16px}.row{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar"></aside>
+  <div id="mainwrap"><nav id="topnav"></nav><main id="main"></main></div>
+</div>
+<div id="overlay"></div>
+<div id="toasts"></div>
+<script>
+"use strict";
+/* =====================================================================
+   1. UTILITAIRES
+   ===================================================================== */
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const nn = x => x !== null && x !== undefined && !(typeof x === "number" && isNaN(x));
+const isNum = x => typeof x === "number" && !isNaN(x);
+const sepMilliers = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");     // _n() de l'application
+const octets = s => new TextEncoder().encode(s).length;
+const clone = o => JSON.parse(JSON.stringify(o));
+const moyenne = a => a.reduce((s, x) => s + x, 0) / a.length;
+function quantile(trie, q) {                         // interpolation linéaire (pandas)
+  const pos = (trie.length - 1) * q, b = Math.floor(pos), r = pos - b;
+  return trie[b + 1] !== undefined ? trie[b] + r * (trie[b + 1] - trie[b]) : trie[b];
+}
+function ecartType(a) {                              // échantillon (n − 1)
+  if (a.length < 2) return null;
+  const m = moyenne(a);
+  return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1));
+}
+function fmtG(x, p = 6) {                            // format(x, ".6g") de Python
+  if (!isFinite(x)) return String(x);
+  if (x === 0) return "0";
+  const e = Math.floor(Math.log10(Math.abs(x)));
+  let s = x.toPrecision(p);
+  if (e < -4 || e >= p || s.includes("e")) {
+    let [m, ex] = x.toExponential(p - 1).split("e");
+    if (m.includes(".")) m = m.replace(/0+$/, "").replace(/\.$/, "");
+    const n = parseInt(ex, 10);
+    return m + "e" + (n < 0 ? "-" : "+") + String(Math.abs(n)).padStart(2, "0");
+  }
+  return s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s;
+}
+const nombre = v => (nn(v) ? fmtG(v) : "—");
+function cellule(v) {                                // affichage d'une cellule de st.dataframe
+  if (!nn(v)) return '<span class="none">None</span>';
+  if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(+v.toFixed(4));
+  return esc(v);
+}
+function rng(graine) {                               // pseudo-aléatoire déterministe (mulberry32)
+  return () => {
+    graine |= 0; graine = (graine + 0x6D2B79F5) | 0;
+    let t = Math.imul(graine ^ (graine >>> 15), 1 | graine);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function telecharger(nom, contenu, type) {           // téléchargement local (Blob) : aucun réseau
+  const url = URL.createObjectURL(new Blob([contenu], {type}));
+  const a = Object.assign(document.createElement("a"), {href: url, download: nom});
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function maintenant() {
+  const d = new Date(), z = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+/* Valeur CSV d'une cellule (séparateur et décimale paramétrables) */
+function csvVal(v, sep, dec, decimal) {
+  if (!nn(v)) return "";
+  let s = typeof v === "number" ? (decimal && Number.isInteger(v) ? v + ".0" : String(v)) : String(v);
+  if (typeof v === "number" && dec !== ".") s = s.replace(".", dec);
+  return /[",\n;]/.test(s) && (s.includes(sep) || s.includes('"') || s.includes("\n")) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function versCSV(df, sep = ",", dec = ".", fin = "\n") {
+  return [df.cols.map(c => csvVal(c, sep, dec)).join(sep), ...df.rows.map(r => r.map(v => csvVal(v, sep, dec)).join(sep))].join(fin);
+}
+const colonne = (df, c) => { const i = df.cols.indexOf(c); return df.rows.map(r => r[i]); };
+
+/* =====================================================================
+   2. DONNÉES FICTIVES — deux campagnes génériques, générées avec une graine fixe
+   ===================================================================== */
+const NOTICE_A = [
+  "# Campagne démo A — notice",
+  "Essais d'un banc hydraulique sur trois configurations (Référence, Variante 1, Variante 2).",
+  "Fichiers : essais.csv (un essai par ligne), conditions.csv (conditions ambiantes), mesures.csv (points de mesure répétés).",
+  "Capteur de pression : la valeur -9999 signale un capteur hors service.",
+  "Baromètre : une pression de 0 hPa signifie « non relevée ».",
+  "Unités : vitesse en m/s, effort en N, pression en Pa, débit en l/min."
+].join("\n");
+const NOTICE_B = [
+  "# Campagne démo B — lisez-moi",
+  "Relevés météo de trois stations, toutes les trois heures.",
+  "Température en °C, vent en m/s, altitude en mètres."
+].join("\n");
+
+function genererA() {
+  const r = rng(20261126), U = (a, b, d) => +(a + (b - a) * r()).toFixed(d);
+  const confs = ["Référence", "Variante 1", "Variante 2"], facteur = [1, 0.92, 1.07];
+  const essais = {cols: ["essai_id", "configuration", "serie", "vitesse_m_s", "angle_deg", "temperature_C", "effort_N", "rendement"], rows: []};
+  const vit = {};
+  for (let i = 1; i <= 30; i++) {
+    const id = "E" + String(i).padStart(3, "0"), v = [20, 30, 40][Math.floor((i - 1) / 3) % 3], ang = U(-4, 4, 1);
+    const eff = +(0.62 * v * v * facteur[(i - 1) % 3] * (1 + 0.03 * ang) + (r() - 0.5) * 24).toFixed(2);
+    vit[id] = v;
+    essais.rows.push([id, confs[(i - 1) % 3], Math.ceil(i / 10), v, ang, i === 21 ? 31.5 : U(18, 22, 2), eff, +(0.9 - eff / 9000 + (r() - 0.5) * 0.02).toFixed(3)]);
+  }
+  const conditions = {cols: ["essai_id", "banc", "humidite_pct", "pression_hPa"], rows: []};
+  for (let i = 1; i <= 30; i++) {
+    if (i === 3 || i === 17) continue;                          // deux essais sans conditions relevées
+    conditions.rows.push(["E" + String(i).padStart(3, "0"), i % 2 ? "Banc 1" : "Banc 2", U(35, 65, 1), i === 12 ? 0 : U(1004, 1022, 1)]);   // 0 : valeur « non relevée », hors VALEURS_SENTINELLES (jamais proposée)
+  }
+  const mesures = {cols: ["essai_id", "point", "pression_Pa", "debit_l_min"], rows: []};
+  for (let i = 1; i <= 9; i++) for (let pt = 1; pt <= 4; pt++) {
+    const id = "E" + String(i).padStart(3, "0");
+    const p = (i === 4 && pt === 2) || (i === 7 && pt === 3) ? -9999 : +(0.6 * vit[id] ** 2 * (0.8 + 0.1 * pt) + (r() - 0.5) * 15).toFixed(1);
+    mesures.rows.push([id, pt, p, +(10 + pt * 2.5 + vit[id] / 10 + r()).toFixed(2)]);
+  }
+  mesures.rows.push([...mesures.rows[16]]);                    // une ligne en double (essai E005, point 1)
+  return {
+    nom: "Campagne_démo_A",
+    fichiers: [
+      {chemin: "conditions.csv", df: conditions},
+      {chemin: "essais.csv", df: essais},
+      {chemin: "mesures.csv", df: mesures},
+      {chemin: "notice.md", texte: NOTICE_A},
+      {chemin: "schema_banc.png", taille: 148213},
+      {chemin: "vide.csv", taille: 0}
+    ]
+  };
+}
+function genererB() {
+  const r = rng(7), U = (a, b, d) => +(a + (b - a) * r()).toFixed(d);
+  const stations = {cols: ["station", "altitude_m", "region"], rows: [["Col-Nord", 2100, "Alpes"], ["Plaine", 180, "Centre"], ["Vallée", 640, "Alpes"]]};
+  const releves = {cols: ["releve_id", "station", "heure", "temperature_C", "vent_m_s"], rows: []};
+  for (let i = 1; i <= 24; i++) {
+    const s = stations.rows[(i - 1) % 3], h = Math.floor((i - 1) / 3) * 3;
+    const t = +(17 - s[1] / 160 + 5 * Math.sin((h - 9) / 24 * 2 * Math.PI) + (r() - 0.5) * 2).toFixed(1);
+    releves.rows.push([i, s[0], h, t, i === 10 ? null : U(0.5, s[1] > 1000 ? 12 : 6, 1)]);
+  }
+  return {
+    nom: "Campagne_démo_B",
+    fichiers: [
+      {chemin: "lisezmoi.md", texte: NOTICE_B},
+      {chemin: "releves.csv", df: releves},
+      {chemin: "stations.csv", df: stations}
+    ]
+  };
+}
+
+/* =====================================================================
+   3. PROFILS DE COLONNES ET INVENTAIRE (SPEC § 2)
+   ===================================================================== */
+function profiler(vals) {
+  const v = vals.filter(nn), n = v.length, vides = vals.length - n;
+  const distinctes = new Set(v.map(x => typeof x + ":" + x)).size;
+  const uniques = n > 0 && vides === 0 && distinctes === n;
+  if (!n) return {type: "vide", renseignees: 0, vides, distinctes: 0, uniques: false, numerique: false};
+  if (!v.every(x => typeof x === "number")) return {type: "texte", renseignees: n, vides, distinctes, uniques, numerique: false};
+  const s = [...v].sort((a, b) => a - b), q1 = quantile(s, .25), q3 = quantile(s, .75), iqr = q3 - q1;
+  return {
+    type: v.every(Number.isInteger) ? "entier" : "décimal", numerique: true, renseignees: n, vides, distinctes, uniques,
+    min: s[0], max: s[n - 1], moyenne: moyenne(v), mediane: quantile(s, .5), ecart_type: ecartType(v),
+    atypiques: v.filter(x => x < q1 - 1.5 * iqr || x > q3 + 1.5 * iqr).length
+  };
+}
+const colNumeriqueBrute = vals => vals.every(x => !nn(x) || typeof x === "number");   // dtype numérique pandas
+const profilerDF = df => Object.fromEntries(df.cols.map((c, i) => [c, profiler(df.rows.map(r => r[i]))]));
+
+const DOCUMENT = "Document", EXPLOITABLE = "Exploitable", ERREUR = "Erreur de lecture";
+function chargerCampagne(def) {
+  const fichiers = [], tableaux = {};
+  for (const f of [...def.fichiers].sort((a, b) => cmp(a.chemin, b.chemin))) {
+    if (f.df) {
+      const taille = octets(versCSV(f.df));
+      fichiers.push({chemin: f.chemin, statut: EXPLOITABLE, taille, lignes: f.df.rows.length, colonnes: f.df.cols.length});
+      const nom = f.chemin.replace(/\.[^.]+$/, "");
+      tableaux[nom] = {nom, chemin: f.chemin, df: f.df, cols: f.df.cols, lignes: f.df.rows.length, profils: profilerDF(f.df)};
+    } else if (f.texte !== undefined) fichiers.push({chemin: f.chemin, statut: DOCUMENT, taille: octets(f.texte), detail: "Document texte", texte: f.texte});
+    else if (f.taille === 0) fichiers.push({chemin: f.chemin, statut: ERREUR, taille: 0, detail: "Fichier vide"});
+    else fichiers.push({chemin: f.chemin, statut: DOCUMENT, taille: f.taille, detail: "Document"});
+  }
+  return {nom: def.nom, fichiers, tableaux};
+}
+const CAMPAGNES = Object.fromEntries([genererA(), genererB()].map(d => [d.nom, chargerCampagne(d)]));
+const compter = C => { const n = {[DOCUMENT]: 0, [EXPLOITABLE]: 0, [ERREUR]: 0}; C.fichiers.forEach(f => n[f.statut]++); return n; };
+const documentsTexte = C => C.fichiers.filter(f => f.statut === DOCUMENT && f.texte !== undefined);
+const contenuFichier = f => (f.statut === EXPLOITABLE ? `${f.lignes} lignes × ${f.colonnes} colonnes` : f.detail);
+function taille(o) {
+  if (o < 1024) return `${o} o`;
+  if (o < 1048576) return `${(o / 1024).toFixed(1).replace(".", ",")} Ko`;
+  return `${(o / 1048576).toFixed(1).replace(".", ",")} Mo`;
+}
+
+/* =====================================================================
+   4. PRÉPARATION — associations, corrections, identifiants, sources (SPEC § 3)
+   Port fidèle de explorateur/preparation.py ; le « profil JSON » reste en mémoire.
+   ===================================================================== */
+const VERSION_ORIGINE = "Données d'origine", VERSION_CORRIGEE = "Données corrigées";
+const RESUMES = {"Moyenne": a => moyenne(a), "Médiane": a => quantile([...a].sort((x, y) => x - y), .5), "Minimum": a => Math.min(...a), "Maximum": a => Math.max(...a)};
+const RELATIONS = {"1-1": "un-à-un", "1-N": "un-à-plusieurs"};
+const SEUIL_SUGGESTION = 0.9, VALEURS_SENTINELLES = [-9999, -999, -99, 9999, 99999, 999999];   // config.VALEURS_SENTINELLES
+const profilVide = () => ({associations: [], associations_refusees: [], corrections: [], corrections_refusees: [], identifiants: {}, journal: []});
+const cleUtilisable = p => p.type === "entier" || p.type === "texte";
+const normaliser = v => +v;
+
+/** Moteur unique des propositions et de la création manuelle (evaluer_association). */
+function evaluerAssociation(P, cp, Sx, cs) {
+  if (P.chemin === Sx.chemin) return {code: "MEME_TABLE", message: "Choisissez deux tableaux différents."};
+  const pp = P.profils[cp], ps = Sx.profils[cs];
+  for (const [t, c, pr] of [[P, cp, pp], [Sx, cs, ps]])
+    if (!cleUtilisable(pr)) return {code: "TYPE", message: `« ${c} » (${t.nom}) est de type ${pr.type} : une clé doit contenir des entiers ou du texte.`};
+  if (pp.type !== ps.type) return {code: "TYPE", message: `Types différents : « ${cp} » (${pp.type}) et « ${cs} » (${ps.type}).`};
+  const sp = colonne(P.df, cp), ss = colonne(Sx.df, cs);
+  const vp = new Set(sp.filter(nn)), vs = new Set(ss.filter(nn));
+  if (![...vp].some(v => vs.has(v))) return {code: "AUCUNE_VALEUR", message: "Aucune valeur commune entre les deux clés."};
+  if (!pp.uniques && !ps.uniques) return {code: "NN", message: "Les deux clés ont des valeurs répétées : l'une des deux doit être unique."};
+  if (!pp.uniques) return {code: "INVERSER", message: `La clé est unique dans ${Sx.nom}, pas dans ${P.nom} : inversez les tables.`};
+  const associees = sp.filter(v => vs.has(v)).length, comptes = {};
+  ss.filter(nn).forEach(v => (comptes[v] = (comptes[v] || 0) + 1));
+  return {
+    code: "OK", ok: true, relation: ps.uniques ? "1-1" : "1-N", conservees: sp.length, associees,
+    sans_correspondance: sp.length - associees, secondaires_absentes: [...vs].filter(v => !vp.has(v)).length,
+    max_par_cle: Math.max(...Object.values(comptes))
+  };
+}
+const etiquette = (c, nom) => `${c} [${nom}]`;
+
+class Preparation {
+  constructor(nom) {
+    this.nom = nom; this.C = CAMPAGNES[nom]; this.tableaux = this.C.tableaux;
+    this.par = {}; Object.values(this.tableaux).forEach(t => (this.par[t.chemin] = t));
+    this.profil = S.profils[nom] || (S.profils[nom] = profilVide());
+  }
+  tableau(c) { return this.par[c]; }
+  nomDe(c) { return this.par[c] ? this.par[c].nom : c; }
+  chemins() { return Object.values(this.tableaux).sort((a, b) => cmp(a.nom, b.nom)).map(t => t.chemin); }
+  get associations() { return this.profil.associations; }
+  get corrections() { return this.profil.corrections; }
+  get identifiants() { return this.profil.identifiants; }
+  identifiantDe(c) { const i = this.identifiants[c]; return i ? i.colonne : null; }
+  clesAssociation(c) {
+    const s = new Set();
+    this.associations.forEach(a => { if (a.principale === c) s.add(a.cle_principale); if (a.secondaire === c) s.add(a.cle_secondaire); });
+    return s;
+  }
+  associationDePaire(a, b) { return this.associations.find(x => (x.principale === a && x.secondaire === b) || (x.principale === b && x.secondaire === a)) || null; }
+  evaluer(a) { return evaluerAssociation(this.tableau(a.principale), a.cle_principale, this.tableau(a.secondaire), a.cle_secondaire); }
+
+  /* ----- propositions de rapprochement (suggerer_associations) ----- */
+  get cartes() {
+    if (this._cartes) return this._cartes;
+    const associes = new Set(this.associations.map(a => [a.principale, a.secondaire].sort().join("|")));
+    const refusees = new Set(this.profil.associations_refusees), noms = Object.keys(this.tableaux).sort(cmp), cartes = [];
+    noms.forEach((na, i) => noms.slice(i + 1).forEach(nb => {
+      const ta = this.tableaux[na], tb = this.tableaux[nb];
+      if (associes.has([ta.chemin, tb.chemin].sort().join("|"))) return;
+      const options = [];
+      for (const [ca, pa] of Object.entries(ta.profils)) for (const [cb, pb] of Object.entries(tb.profils)) {
+        if (pa.type !== pb.type || !cleUtilisable(pa) || !(pa.uniques || pb.uniques)) continue;
+        const aPrincipal = pa.uniques && pb.uniques ? (ta.lignes > tb.lignes || (ta.lignes === tb.lignes && ta.nom <= tb.nom)) : pa.uniques;
+        const [p, cp, s, cs] = aPrincipal ? [ta, ca, tb, cb] : [tb, cb, ta, ca];
+        const ev = evaluerAssociation(p, cp, s, cs);
+        if (!ev.ok) continue;
+        const dist = s.profils[cs].distinctes;
+        if ((dist - ev.secondaires_absentes) / dist < SEUIL_SUGGESTION) continue;
+        const o = {principale: p.chemin, cle_principale: cp, secondaire: s.chemin, cle_secondaire: cs, nom_principale: p.nom, nom_secondaire: s.nom, evaluation: ev};
+        o.cle_refus = [o.principale, cp, o.secondaire, cs].join(" | ");
+        o.libelle = cp === cs ? cp : `${cp} ↔ ${cs}`;
+        if (!refusees.has(o.cle_refus)) options.push(o);
+      }
+      if (options.length) {
+        options.sort((x, y) => cmp(x.nom_principale, y.nom_principale) || cmp(x.cle_principale, y.cle_principale) || cmp(x.cle_secondaire, y.cle_secondaire));
+        const o = options[0];
+        cartes.push({options, titre: `${o.nom_principale} + ${o.nom_secondaire}`, identifiant: [o.principale, o.secondaire].sort().join(" + ")});
+      }
+    }));
+    return (this._cartes = cartes);
+  }
+  /* ----- valeurs invalides proposées (proposer_corrections) : chaque valeur de VALEURS_SENTINELLES présente
+     dans une colonne numérique, une proposition par tableau et par valeur. Les notices ne sont pas lues. ----- */
+  get propositionsCorrections() {
+    if (this._props) return this._props;
+    const deja = new Set(this.corrections.map(c => c.tableau + "|" + c.valeur)), refusees = new Set(this.profil.corrections_refusees);
+    const props = [];
+    for (const valeur of VALEURS_SENTINELLES)
+      for (const nom of Object.keys(this.tableaux).sort(cmp)) {
+        const t = this.tableaux[nom];
+        if (deja.has(t.chemin + "|" + valeur)) continue;
+        const cols = []; let cellules = 0;
+        for (const c of colonnesNumeriques(t)) { const n = compterCellules(t, c, valeur); if (n) { cols.push(c); cellules += n; } }
+        if (!cols.length) continue;
+        const p = {tableau: t.chemin, nom_court: t.nom, valeur, colonnes: cols, cellules, cle_refus: `${t.chemin} | ${valeur}`};
+        if (!refusees.has(p.cle_refus)) props.push(p);
+      }
+    return (this._props = props);
+  }
+  get nbAExaminer() { return this.cartes.length + this.propositionsCorrections.length; }
+  _noter(texte) { this.profil.journal.push({date: maintenant(), texte}); this._cartes = this._props = null; }
+
+  /* ----- associations ----- */
+  enregistrerAssociation(p, cp, s, cs, origine, remplace) {
+    const ev = evaluerAssociation(this.tableau(p), cp, this.tableau(s), cs);
+    if (!ev.ok) throw new Error(ev.message);
+    const ex = this.associationDePaire(p, s);
+    if (ex && ex.id !== remplace) throw new Error("Ces tableaux sont déjà associés : utilisez « Modifier ».");
+    if (remplace) this._retirer(remplace);
+    const nums = this.profil.associations.map(a => +a.id.slice(1));
+    const id = remplace || "A" + (Math.max(0, ...nums) + 1);
+    this.profil.associations.push({id, principale: p, cle_principale: cp, secondaire: s, cle_secondaire: cs, relation: ev.relation, origine});
+    if (!this.identifiants[p]) this.profil.identifiants[p] = {colonne: cp, origine: "association:" + id};
+    this._noter(`Association ${remplace ? "modifiée" : "confirmée"} : ${this.nomDe(p)} + ${this.nomDe(s)} (clé ${cp})`);
+  }
+  _retirer(id) {
+    this.profil.associations = this.profil.associations.filter(a => a.id !== id);
+    for (const [t, i] of Object.entries(this.profil.identifiants)) if (i.origine === "association:" + id) delete this.profil.identifiants[t];
+  }
+  confirmerOption(o) { this.enregistrerAssociation(o.principale, o.cle_principale, o.secondaire, o.cle_secondaire, "suggérée"); }
+  annulerAssociation(id) {
+    const a = this.associations.find(x => x.id === id);
+    this._retirer(id); this._noter(`Association annulée : ${this.nomDe(a.principale)} + ${this.nomDe(a.secondaire)}`);
+  }
+  refuserCarte(carte) {
+    carte.options.forEach(o => { if (!this.profil.associations_refusees.includes(o.cle_refus)) this.profil.associations_refusees.push(o.cle_refus); });
+    this._noter(`Proposition d'association écartée : ${carte.titre}`);
+  }
+  groupesRefusAssociations() {
+    const g = new Map();
+    for (const ch of this.profil.associations_refusees) {
+      const [p, , s] = ch.split(" | "), k = [p, s].sort().join("|");
+      if (!g.has(k)) g.set(k, [`${this.nomDe(p)} + ${this.nomDe(s)}`, []]);
+      g.get(k)[1].push(ch);
+    }
+    return [...g.values()];
+  }
+  reexaminerAssociation(chaines) {
+    this.profil.associations_refusees = this.profil.associations_refusees.filter(c => !chaines.includes(c));
+    this._noter("Proposition d'association réexaminée");
+  }
+  /* ----- corrections ----- */
+  cellulesCorrection(c) { const t = this.tableau(c.tableau); return c.colonnes.reduce((s, col) => s + compterCellules(t, col, c.valeur), 0); }
+  appliquerCorrection(p) {
+    this.profil.corrections.push({tableau: p.tableau, valeur: p.valeur, colonnes: [...p.colonnes], origine: "proposée"});
+    this._noter(`Valeur invalide ${p.valeur} confirmée dans ${p.nom_court}`);
+  }
+  ignorerCorrection(p) {
+    if (!this.profil.corrections_refusees.includes(p.cle_refus)) this.profil.corrections_refusees.push(p.cle_refus);
+    this._noter(`Valeur invalide ${p.valeur} ignorée dans ${p.nom_court}`);
+  }
+  declarerCorrection(chemin, col, valeur) {
+    valeur = normaliser(valeur);
+    const t = this.tableau(chemin);
+    if (!colonnesNumeriques(t).includes(col)) throw new Error("Choisissez une colonne numérique.");
+    if (!compterCellules(t, col, valeur)) throw new Error("Aucune cellule concernée : la règle n'est pas ajoutée.");
+    this.profil.corrections.push({tableau: chemin, valeur, colonnes: [col], origine: "manuelle"});
+    this._noter(`Valeur invalide ${valeur} déclarée dans ${t.nom} (${col})`);
+  }
+  retirerCorrection(c) {
+    this.profil.corrections = this.profil.corrections.filter(x => x !== c);
+    this._noter(`Correction retirée : ${c.valeur} dans ${this.nomDe(c.tableau)}`);
+  }
+  groupesRefusCorrections() {
+    return this.profil.corrections_refusees.map(ch => { const i = ch.lastIndexOf(" | "); return [`${ch.slice(i + 3)} dans ${this.nomDe(ch.slice(0, i))}`, ch]; });
+  }
+  reexaminerCorrection(ch) {
+    this.profil.corrections_refusees = this.profil.corrections_refusees.filter(c => c !== ch);
+    this._noter("Valeur invalide réexaminée");
+  }
+  /* ----- identifiants ----- */
+  colonnesIdentifiantes(c) { return Object.entries(this.tableau(c).profils).filter(([, p]) => p.uniques && cleUtilisable(p)).map(([k]) => k); }
+  definirIdentifiant(c, col) {
+    if (!this.colonnesIdentifiantes(c).includes(col)) throw new Error("Un identifiant est une colonne entière ou texte à valeurs uniques.");
+    this.profil.identifiants[c] = {colonne: col, origine: "manuelle"};
+    this._noter(`Identifiant défini : ${col} pour ${this.nomDe(c)}`);
+  }
+  /* ----- données d'origine ou corrigées ----- */
+  aCorrection(c) { return this.corrections.some(x => x.tableau === c); }
+  donnees(chemin, version) {
+    const df = this.tableau(chemin).df;
+    if (version !== VERSION_CORRIGEE) return {df, invalidees: 0};
+    const rows = df.rows.map(r => [...r]); let invalidees = 0;
+    for (const c of this.corrections) if (c.tableau === chemin)
+      for (const col of c.colonnes) { const i = df.cols.indexOf(col); rows.forEach(r => { if (r[i] === c.valeur) { r[i] = null; invalidees++; } }); }
+    return {df: {cols: df.cols, rows}, invalidees};
+  }
+  /* ----- sources d'analyse (SPEC § 3.5) ----- */
+  sources() {
+    const src = Object.values(this.tableaux).sort((a, b) => cmp(a.nom, b.nom))
+      .map(t => ({id: "tableau:" + t.chemin, libelle: `${t.nom} · ${t.lignes} lignes`, genre: "tableau", tableaux: [t.chemin]}));
+    const ass = [...this.associations].sort((a, b) => cmp(this.nomDe(a.principale), this.nomDe(b.principale)) || cmp(this.nomDe(a.secondaire), this.nomDe(b.secondaire)));
+    for (const a of ass) {
+      const nom = `${this.nomDe(a.principale)} + ${this.nomDe(a.secondaire)}`, ch = [a.principale, a.secondaire], n = this.evaluer(a).associees;
+      if (a.relation === "1-1") src.push({id: a.id + ":un-un", libelle: `${nom} · tableaux associés`, genre: "un-un", tableaux: ch, association: a, associees: n});
+      else {
+        src.push({id: a.id + ":resume", libelle: `${nom} · une ligne par ${a.cle_principale} (mesures résumées)`, genre: "resume", tableaux: ch, association: a, associees: n});
+        src.push({id: a.id + ":detail", libelle: `${nom} · une ligne par mesure (détail)`, genre: "detail", tableaux: ch, association: a, associees: n});
+      }
+    }
+    return src;
+  }
+  sourceParDefaut() {
+    const s = this.sources(), as = s.filter(x => x.genre !== "tableau"), ordre = {"un-un": 0, resume: 0, detail: 1};
+    if (!as.length) return s[0];
+    return [...as].sort((a, b) => (b.associees - a.associees) || cmp(a.libelle.split(" · ")[0], b.libelle.split(" · ")[0]) || (ordre[a.genre] - ordre[b.genre]))[0];
+  }
+  _role(chemin, col) { return this.identifiantDe(chemin) === col ? "identifiant" : this.clesAssociation(chemin).has(col) ? "cle" : null; }
+  _colonnesSource(chemin, df, etiqueter) {
+    const nom = this.nomDe(chemin);
+    return df.cols.map(c => ({libelle: etiqueter ? etiquette(c, nom) : c, tableau: chemin, colonne: c, nom_court: nom, role: this._role(chemin, c)}));
+  }
+  construireSource(sd, version, resume = "Moyenne") {
+    if (sd.genre === "tableau") {
+      const ch = sd.tableaux[0], {df, invalidees} = this.donnees(ch, version), colonnes = this._colonnesSource(ch, df, false);
+      return {libelle: sd.libelle, genre: "tableau", version, df: {cols: colonnes.map(c => c.libelle), rows: df.rows}, colonnes, synthese: `${this.nomDe(ch)} · ${df.rows.length} lignes`, invalidees, association: null, tableaux: sd.tableaux};
+    }
+    const a = sd.association, ns = this.nomDe(a.secondaire), np = this.nomDe(a.principale);
+    const P = this.donnees(a.principale, version), Sd = this.donnees(a.secondaire, version);
+    const colP = this._colonnesSource(a.principale, P.df, true), colS = this._colonnesSource(a.secondaire, Sd.df, true);
+    const ip = P.df.cols.indexOf(a.cle_principale), is = Sd.df.cols.indexOf(a.cle_secondaire);
+    let colonnes, rows, synthese;
+    if (sd.genre === "un-un") {
+      const idx = new Map(Sd.df.rows.map(r => [r[is], r]));
+      let n = 0;
+      rows = P.df.rows.map(r => { const m = nn(r[ip]) ? idx.get(r[ip]) : undefined; if (m) n++; return [...r, ...(m || Sd.df.cols.map(() => null))]; });
+      synthese = `${P.df.rows.length} lignes conservées · ${n} associées · ${P.df.rows.length - n} sans correspondance`;
+      colonnes = [...colP, ...colS];
+    } else if (sd.genre === "resume") {
+      const f = RESUMES[resume], idS = this.identifiantDe(a.secondaire);
+      const nums = Sd.df.cols.map((c, i) => i).filter(i => i !== is && Sd.df.cols[i] !== idS && colNumeriqueBrute(Sd.df.rows.map(r => r[i])));
+      const groupes = new Map();
+      Sd.df.rows.forEach(r => { if (nn(r[is])) { if (!groupes.has(r[is])) groupes.set(r[is], []); groupes.get(r[is]).push(r); } });
+      let n = 0;
+      rows = P.df.rows.map(r => {
+        const g = groupes.get(r[ip]);
+        if (g) n++;
+        const agg = nums.map(i => { const v = g ? g.map(x => x[i]).filter(nn) : []; return v.length ? f(v) : null; });
+        return [...r, ...agg, g ? g.length : 0];
+      });
+      synthese = `${P.df.rows.length} lignes conservées · ${n} associées · ${P.df.rows.length - n} sans correspondance`;
+      colonnes = [...colP, ...nums.map(i => colS[i]), {libelle: `Nombre de mesures [${ns}]`, tableau: a.secondaire, colonne: null, nom_court: ns, role: "comptage"}];
+    } else {
+      const idx = new Map(P.df.rows.map(r => [r[ip], r]));
+      let n = 0;
+      rows = Sd.df.rows.map(r => { const m = nn(r[is]) ? idx.get(r[is]) : undefined; if (m) n++; return [...r, ...(m || P.df.cols.map(() => null))]; });
+      synthese = `${Sd.df.rows.length} mesures · ${n} rattachées à ${np} · ${Sd.df.rows.length - n} sans correspondance`;
+      colonnes = [...colS, ...colP];
+    }
+    return {libelle: sd.libelle, genre: sd.genre, version, df: {cols: colonnes.map(c => c.libelle), rows}, colonnes, synthese, invalidees: P.invalidees + Sd.invalidees, association: a, tableaux: sd.tableaux};
+  }
+}
+const colonnesNumeriques = t => Object.entries(t.profils).filter(([, p]) => p.numerique).map(([c]) => c);
+const compterCellules = (t, col, v) => colonne(t.df, col).filter(x => x === v).length;
+
+/* =====================================================================
+   5. ANALYSES — sept onglets (port de explorateur/analyses.py, SPEC § 4)
+   ===================================================================== */
+const roles = src => Object.fromEntries(src.colonnes.map(c => [c.libelle, c.role]));
+const mesures = (src, pr) => { const r = roles(src); return Object.keys(pr).filter(c => pr[c].numerique && r[c] !== "identifiant" && r[c] !== "cle"); };
+const mesuresVariables = (src, pr) => mesures(src, pr).filter(c => pr[c].distinctes >= 2);
+function colonnesRegroupement(src, pr) {
+  const r = roles(src);
+  return Object.keys(pr).filter(c => { const p = pr[c]; return r[c] !== "comptage" && p.renseignees > p.distinctes && p.distinctes >= 2 && ((p.type === "texte" && p.distinctes <= 50) || (p.type === "entier" && p.distinctes <= 20)); });
+}
+const colonnesCouleur = (src, pr) => colonnesRegroupement(src, pr).filter(c => pr[c].distinctes <= 10);
+function identifiantsPossibles(src, pr) {
+  const r = roles(src), u = Object.keys(pr).filter(c => pr[c].uniques && cleUtilisable(pr[c]));
+  return [...u.filter(c => r[c] === "identifiant"), ...u.filter(c => r[c] !== "identifiant")];
+}
+function axesParDefaut(src, pr) {
+  const cand = mesuresVariables(src, pr), ordre = [...cand.filter(c => pr[c].type === "décimal"), ...cand.filter(c => pr[c].type === "entier")];
+  if (ordre.length < 2) { const b = mesures(src, pr); return b.length >= 2 ? [b[0], b[1]] : null; }
+  if (src.association) {
+    const t = Object.fromEntries(src.colonnes.map(c => [c.libelle, c.tableau]));
+    const xs = ordre.filter(c => t[c] === src.association.secondaire), ys = ordre.filter(c => t[c] === src.association.principale);
+    if (xs.length && ys.length) return [xs[0], ys[0]];
+  }
+  return [ordre[0], ordre[1]];
+}
+function filtrer(df, q) {
+  q = q.trim().toLowerCase();
+  if (!q) return df;
+  return {cols: df.cols, rows: df.rows.filter(r => r.some(v => nn(v) && String(v).toLowerCase().includes(q)))};
+}
+const exporterCSV = df => "﻿" + versCSV(df, ";", ",", "\r\n") + "\r\n";
+function graphiqueXY(df, x, y, couleur, trace) {
+  const ix = df.cols.indexOf(x), iy = df.cols.indexOf(y), ic = couleur ? df.cols.indexOf(couleur) : -1;
+  let pts = df.rows.filter(r => isNum(r[ix]) && isNum(r[iy])).map(r => ({x: r[ix], y: r[iy], s: ic >= 0 ? (nn(r[ic]) ? String(r[ic]) : "(vide)") : null}));
+  if (trace === "Courbe") pts = [...pts].sort((a, b) => (couleur ? cmp(a.s, b.s) : 0) || a.x - b.x);
+  return {pts, points: pts.length, ignorees: df.rows.length - pts.length};
+}
+function distribution(vals) {
+  const p = profiler(vals), v = vals.filter(isNum), classes = [];
+  if (v.length) {
+    let lo = Math.min(...v), hi = Math.max(...v);
+    if (lo === hi) { lo -= 0.5; hi += 0.5; }
+    const w = (hi - lo) / 20;
+    for (let k = 0; k < 20; k++) classes.push({debut: lo + k * w, fin: lo + (k + 1) * w, effectif: 0});
+    v.forEach(x => classes[Math.min(19, Math.floor((x - lo) / w))].effectif++);
+  }
+  return {effectif: p.renseignees, manquantes: p.vides, minimum: p.min, mediane: p.mediane, moyenne: p.moyenne, maximum: p.max, ecart_type: p.ecart_type, atypiques: p.atypiques || 0, classes};
+}
+function comparateur(df, ident, ref, essais, choisies) {
+  const ii = df.cols.indexOf(ident), par = new Map();
+  df.rows.forEach(r => { if (!par.has(r[ii])) par.set(r[ii], r); });
+  const val = (e, m) => { const r = par.get(e); const v = r ? r[df.cols.indexOf(m)] : null; return isNum(v) ? v : null; };
+  const rows = [];
+  for (const e of essais) for (const m of choisies) {
+    const v = val(e, m), rf = val(ref, m), ec = v !== null && rf !== null ? v - rf : null;
+    rows.push([e, m, v, rf, ec, ec !== null && rf !== 0 ? ec / Math.abs(rf) * 100 : null]);
+  }
+  return {cols: ["Essai", "Mesure", "Valeur", "Référence", "Écart", "Écart relatif (%)"], rows};
+}
+function correlations(df, vars) {
+  const V = vars.map(c => colonne(df, c).map(x => (isNum(x) ? x : null))), M = {}, paires = [];
+  vars.forEach((a, i) => { M[a] = {}; vars.forEach((b, j) => {
+    const xs = [], ys = [];
+    V[i].forEach((x, k) => { if (x !== null && V[j][k] !== null) { xs.push(x); ys.push(V[j][k]); } });
+    let r = null;
+    if (xs.length >= 3) {
+      const mx = moyenne(xs), my = moyenne(ys); let sxy = 0, sxx = 0, syy = 0;
+      xs.forEach((x, k) => { sxy += (x - mx) * (ys[k] - my); sxx += (x - mx) ** 2; syy += (ys[k] - my) ** 2; });
+      if (sxx > 0 && syy > 0) r = Math.max(-1, Math.min(1, sxy / Math.sqrt(sxx * syy)));
+    }
+    M[a][b] = r;
+    if (j > i && r !== null) paires.push([`${a} ↔ ${b}`, r, xs.length]);
+  }); });
+  paires.sort((p, q) => Math.abs(q[1]) - Math.abs(p[1]));
+  return {matrice: M, plusFortes: {cols: ["Variables", "Coefficient", "Paires utilisées"], rows: paires.slice(0, 8)}};
+}
+function agregations(df, groupe, mesure) {
+  const g = new Map(), ig = df.cols.indexOf(groupe), im = df.cols.indexOf(mesure);
+  df.rows.forEach(r => { if (!nn(r[ig])) return; if (!g.has(r[ig])) g.set(r[ig], []); if (isNum(r[im])) g.get(r[ig]).push(r[im]); });
+  const cles = [...g.keys()].sort((a, b) => (typeof a === "number" ? a - b : cmp(a, b)));
+  return {cols: ["Groupe", "Effectif", "Moyenne", "Médiane", "Minimum", "Maximum", "Écart-type"], rows: cles.map(k => {
+    const v = g.get(k), s = [...v].sort((a, b) => a - b);
+    return v.length ? [k, v.length, moyenne(v), quantile(s, .5), s[0], s[s.length - 1], ecartType(v)] : [k, 0, null, null, null, null, null];
+  })};
+}
+function sentinelles(df) {
+  const out = [];
+  df.cols.forEach((c, i) => {
+    const v = df.rows.map(r => r[i]);
+    if (!colNumeriqueBrute(v) || !v.some(nn)) return;
+    VALEURS_SENTINELLES.forEach(s => { const n = v.filter(x => x === s).length; if (n) out.push([c, s, n]); });
+  });
+  return out;
+}
+function qualite(df, pr, invalidees) {
+  const vus = new Set(); let doublons = 0;
+  df.rows.forEach(r => { const k = JSON.stringify(r); if (vus.has(k)) doublons++; else vus.add(k); });
+  return {lignes: df.rows.length, doublons, invalidees, colonnes: {cols: ["Colonne", "Type", "Renseignées", "Vides", "Distinctes", "Minimum", "Maximum", "Atypiques"],
+    rows: Object.entries(pr).map(([c, p]) => [c, p.type, p.renseignees, p.vides, p.distinctes, p.min ?? null, p.max ?? null, p.numerique ? p.atypiques : null])}};
+}
+
+/* =====================================================================
+   6. QUESTIONNER — composeur du prompt, masquage, réponses SIMULÉES (SPEC § 5)
+   ===================================================================== */
+const MODE_RESUME = "Résumé uniquement", MODE_PLAGE = "Résumé + plage de lignes", MODE_TOUTES = "Résumé + toutes les lignes";
+const MODES = [MODE_RESUME, MODE_PLAGE, MODE_TOUTES], VIDE = "Saisissez un message.", NOM_MASQUE = "(nom masqué)";
+const PROMPT_MAX = 200000, PLAGE_MAX = 500, TOUTES_MAX = 2000, HISTO_MAX = 10;
+const CONSIGNES = "Tu es un assistant d'analyse de données scientifiques (aérodynamique numérique et expérimentale). Tu n'as accès à aucun fichier ni outil : tu ne connais que le texte de ce message. Réponds en français, de façon concise et structurée. Distingue les faits fournis, tes hypothèses et les analyses complémentaires à mener localement. Ne prétends jamais avoir vérifié des données absentes du message.";
+const nouveauxAlias = () => ({tableaux: {}, colonnes: {}, identifiants: {}});
+const alias = {
+  tableau(A, c) { if (!(c in A.tableaux)) { const n = Object.keys(A.tableaux).length; A.tableaux[c] = "Tableau " + (n < 26 ? String.fromCharCode(65 + n) : n + 1); } return A.tableaux[c]; },
+  colonne(A, c) { if (!(c in A.colonnes)) A.colonnes[c] = "Colonne " + (Object.keys(A.colonnes).length + 1); return A.colonnes[c]; },
+  identifiant(A, v) { const k = String(v); if (!(k in A.identifiants)) A.identifiants[k] = "ID-" + String(Object.keys(A.identifiants).length + 1).padStart(3, "0"); return A.identifiants[k]; }
+};
+function masquerQuestion(q, etat, prep, A) {
+  const cand = new Map(), ajoute = (k, v) => { k = k.toLowerCase(); if (!cand.has(k)) cand.set(k, v); };
+  if (etat.masquer_noms) {
+    Object.values(prep.tableaux).forEach(t => [t.nom, t.chemin, t.chemin.split("/").pop()].forEach(n => ajoute(n, ["tableau", t.chemin])));
+    [prep.nom, prep.nom.replace(/_/g, " ")].forEach(n => ajoute(n, ["campagne", ""]));
+  }
+  if (etat.masquer_colonnes) Object.values(prep.tableaux).forEach(t => t.cols.forEach(c => ajoute(c, ["colonne", c])));
+  if (!cand.size || !q) return q;
+  const noms = [...cand.keys()].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const motif = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${noms.join("|")})(?![\\p{L}\\p{N}_])`, "giu");
+  return q.replace(motif, m => { const [g, c] = cand.get(m.toLowerCase()); return g === "tableau" ? alias.tableau(A, c) : g === "colonne" ? alias.colonne(A, c) : NOM_MASQUE; });
+}
+function suffixe(p, estId, estCle, remplacer) {
+  if (estId) return ", identifiant";
+  if (p.uniques && cleUtilisable(p)) return ", valeurs uniques";
+  if (p.numerique && !(estCle && remplacer)) return `, min ${fmtG(p.min)}, max ${fmtG(p.max)}, moyenne ${fmtG(p.moyenne)}`;
+  return "";
+}
+/** Seule fonction produisant le texte transmis (composer). */
+function composer(etat, prep) {
+  const A = clone(etat.aliases), erreurs = [], q = etat.question.trim();
+  if (!q) erreurs.push(VIDE);
+  const qt = masquerQuestion(q, etat, prep, A);
+  const selection = etat.selection.filter(([c]) => prep.par[c]);
+  let plageOk = true, toutesOk = true;
+  if (etat.mode === MODE_PLAGE && selection.length) {
+    if (etat.debut < 1 || etat.fin < etat.debut) { erreurs.push("Plage invalide : indiquez une première ligne ≥ 1 et une dernière ligne ≥ première."); plageOk = false; }
+    else if (etat.fin - etat.debut + 1 > PLAGE_MAX) { erreurs.push(`Plage trop longue : ${PLAGE_MAX} lignes au maximum par tableau.`); plageOk = false; }
+  }
+  if (etat.mode === MODE_TOUTES) {
+    const total = selection.filter(([, cs]) => cs.length).reduce((s, [c]) => s + prep.tableau(c).lignes, 0);
+    if (total > TOUTES_MAX) { erreurs.push(`« Toutes les lignes » représente ${total} lignes (maximum ${sepMilliers(TOUTES_MAX)}) : utilisez une plage, moins de tableaux ou le résumé.`); toutesOk = false; }
+  }
+  const blocs = []; let nbCol = 0, nbLig = 0;
+  for (const [chemin, choisies] of selection) {
+    const t = prep.tableau(chemin);
+    if (!t.cols.some(c => choisies.includes(c))) { erreurs.push(`Sélectionnez au moins une colonne pour ${t.nom}.`); continue; }
+    const corrige = prep.aCorrection(chemin), {df} = prep.donnees(chemin, corrige ? VERSION_CORRIGEE : VERSION_ORIGINE);
+    const cols = df.cols.filter(c => choisies.includes(c)), n = df.rows.length;
+    const ident = prep.identifiantDe(chemin), cles = prep.clesAssociation(chemin), remplacer = etat.remplacer_identifiants;
+    const aRemplacer = cols.filter(c => remplacer && (c === ident || cles.has(c)));
+    const L = [`### ${etat.masquer_noms ? alias.tableau(A, chemin) : t.nom} — ${n} lignes au total`];
+    L.push(corrige ? "Version : données corrigées (valeurs invalides confirmées remplacées par des cellules vides)" : "Version : données d'origine (aucune correction confirmée)");
+    L.push("Résumé des colonnes :");
+    const pr = Object.fromEntries(cols.map(c => [c, profiler(colonne(df, c))]));
+    for (const c of cols) {
+      const p = pr[c];
+      L.push(`- ${etat.masquer_colonnes ? alias.colonne(A, c) : c} (${p.type}) : ${p.renseignees}/${n} renseignées, ${p.distinctes} distinctes` + suffixe(p, c === ident, cles.has(c), remplacer));
+    }
+    let d = null, f = null;
+    if (etat.mode === MODE_PLAGE && plageOk) { if (etat.debut > n) erreurs.push(`${t.nom} ne contient que ${n} lignes.`); else { d = etat.debut; f = Math.min(etat.fin, n); } }
+    else if (etat.mode === MODE_TOUTES && toutesOk) { d = 1; f = n; }
+    if (d !== null) {
+      const idx = cols.map(c => df.cols.indexOf(c));
+      const sous = df.rows.slice(d - 1, f).map(r => idx.map((i, k) => {
+        const c = cols[k], v = r[i];
+        if (aRemplacer.includes(c)) return nn(v) ? alias.identifiant(A, v) : null;
+        return v;
+      }));
+      const entetes = etat.masquer_colonnes ? cols.map(c => alias.colonne(A, c)) : cols;
+      L.push(etat.mode === MODE_PLAGE ? `Lignes ${d} à ${f} incluses (${sous.length}) au format CSV :` : `Toutes les lignes (${sous.length}) au format CSV :`);
+      L.push("```csv", [entetes.map(c => csvVal(c, ",", ".")).join(","), ...sous.map(r => r.map((v, k) => csvVal(v, ",", ".", pr[cols[k]].type === "décimal")).join(","))].join("\n"), "```");
+      nbLig += sous.length;
+    }
+    nbCol += cols.length;
+    blocs.push(L.join("\n"));
+  }
+  const messages = etat.inclure_historique ? etat.historique.slice(-HISTO_MAX) : [];
+  const sections = [`CONTEXTE\nCampagne : ${etat.masquer_noms ? NOM_MASQUE : prep.nom}`];
+  if (qt) sections.push(`QUESTION\n${qt}`);
+  if (messages.length) sections.push(`HISTORIQUE (${messages.length} derniers messages, sans les données jointes précédemment)\n` + messages.map(m => `${m.role === "user" ? "Utilisateur" : "Claude"} : ${m.texte}`).join("\n"));
+  if (blocs.length) sections.push("DONNÉES JOINTES À CE MESSAGE\nProfils calculés localement. Les tableaux sont indépendants : aucun rapprochement implicite.\n\n" + blocs.join("\n\n"));
+  const texte = sections.join("\n\n"), o = octets(texte);
+  if (o > PROMPT_MAX) erreurs.push(`Message trop volumineux : ${o} octets sur ${sepMilliers(PROMPT_MAX)}. Retirez des colonnes ou des lignes.`);
+  return {texte, erreurs, octets: o, tableaux: blocs.length, colonnes: nbCol, lignes: nbLig, historique: messages.length, question_transmise: qt, aliases: A};
+}
+/** Réponse SIMULÉE de Claude : textes plausibles et courts, aucun appel réel. */
+function reponseSimulee(d, prep) {
+  const q = d.question.toLowerCase(), noms = d.noms.length ? d.noms.join(", ") : "aucun tableau";
+  const faits = d.tableaux ? `**Faits fournis** : ${d.tableaux} tableau(x) (${noms}), ${d.lignes ? d.lignes + " ligne(s) brute(s)" : "profils résumés uniquement"}.` : "**Faits fournis** : votre question seule, sans données jointes.";
+  const fin = "\n\n_Réponse simulée par la maquette : aucun appel à Claude Code._";
+  if (/qualit|contr[oô]le/.test(q)) return `### Contrôles qualité recommandés\n\n${faits}\n\n- **Valeurs sentinelles** : cherchez -9999, -999 ou 9999 dans les colonnes numériques ; confirmez-les comme valeurs invalides après vérification.\n- **Doublons** : une ligne strictement identique à une autre fausse les moyennes par essai.\n- **Cellules vides** : vérifiez qu'elles correspondent à une absence de mesure et non à un défaut de lecture.\n- **Valeurs atypiques** : la règle de Tukey signale les écarts sans les exclure ; confrontez-les au journal d'essais.\n\n**À mener localement** : onglet Qualité, puis comparaison Origine / Corrigées.` + fin;
+  if (/influen/.test(q)) return `### Facteurs d'influence\n\n${faits}\n\n1. **Corrélations** : repérez les variables les plus liées à la mesure (coefficient de Pearson, paires renseignées).\n2. **Nuages de points** : tracez la mesure en fonction des deux variables les mieux corrélées, colorées par configuration.\n3. **Agrégations** : comparez les moyennes par groupe pour séparer l'effet d'un réglage de l'effet du bruit.\n\n**Hypothèse** : une corrélation forte peut venir d'un facteur commun (vitesse, altitude…) ; elle ne prouve pas une causalité.` + fin;
+  if (/analys|compar|piste/.test(q)) return `### Pistes d'analyse\n\n${faits}\n\n1. **Comparer les groupes** : moyenne et dispersion de chaque mesure par configuration ou par station (onglet Agrégations).\n2. **Relier entrées et sorties** : nuage de points entre un paramètre de réglage et une mesure (Graphiques X/Y).\n3. **Comparer à une référence** : écarts relatifs de quelques essais par rapport à un essai de référence (Comparateur).\n4. **Mesures répétées** : résumez-les par essai avant de les croiser avec les autres tableaux.\n\n**À vérifier localement** : l'homogénéité des conditions entre essais comparés.` + fin;
+  return `### Réponse\n\n${faits}\n\nJe ne peux m'appuyer que sur le texte transmis. Précisez la mesure ou le groupe d'essais visé, ou joignez le résumé du tableau concerné pour une réponse plus utile.` + fin;
+}
+function cloture(t) { const m = Math.max(0, ...(t.match(/`+/g) || []).map(x => x.length)); return "`".repeat(Math.max(3, m + 1)); }
+function exporterMarkdown(camp, msgs) {
+  const parties = [`# Conversation · ${camp}`];
+  msgs.forEach((m, i) => {
+    const c = cloture(m.texte);
+    parties.push(`## Échange ${i + 1}\n\n**Question**\n\n${m.question}\n\n<details>\n<summary>Prompt transmis · ${m.octets} octets${m.lignes ? " · contient des lignes de données" : ""}</summary>\n\n${c}text\n${m.texte}\n${c}\n\n</details>\n\n**Réponse**\n\n${m.reponse}`);
+  });
+  return parties.join("\n\n") + "\n";
+}
+
+/* =====================================================================
+   7. MINI-CADRE D'INTERFACE — widgets façon Streamlit
+   Chaque page est reconstruite à chaque action (comme un « rerun » Streamlit).
+   Un « conteneur » est un tableau de morceaux HTML ; cols() et boite() imbriquent.
+   ===================================================================== */
+const S = {page: "donnees", campagne: Object.keys(CAMPAGNES)[0], ui: {}, profils: {}, conv: {}, demande: {}, aliases: {}, dialog: null, pop: null, scrollBas: false};
+let H = [];                                          // gestionnaires d'événements du rendu courant
+const on = fn => (H.push(fn), H.length - 1);
+const ui = (k, d) => (k in S.ui ? S.ui[k] : d);
+
+const ICONES = {
+  aide: "M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z",
+  modifier: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z",
+  fermer: "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
+  reexaminer: "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z",
+  oeil: "M12 6.5c3.79 0 7.17 2.13 8.82 5.5-1.65 3.37-5.02 5.5-8.82 5.5S4.83 15.37 3.18 12C4.83 8.63 8.21 6.5 12 6.5m0-2C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zm0 5c1.38 0 2.5 1.12 2.5 2.5s-1.12 2.5-2.5 2.5-2.5-1.12-2.5-2.5 1.12-2.5 2.5-2.5m0-2c-2.48 0-4.5 2.02-4.5 4.5s2.02 4.5 4.5 4.5 4.5-2.02 4.5-4.5-2.02-4.5-4.5-4.5z",
+  loupe: "M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
+  telecharger: "M18 15v3H6v-3H4v3c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-3h-2zm-1-4-1.41-1.41L13 12.17V4h-2v8.17L8.41 9.59 7 11l5 5 5-5z",
+  corbeille: "M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z",
+  bas: "M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z",
+  droite: "M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z",
+  robot: "M20 9V7c0-1.1-.9-2-2-2h-3c0-1.66-1.34-3-3-3S9 3.34 9 5H6c-1.1 0-2 .9-2 2v2c-1.66 0-3 1.34-3 3s1.34 3 3 3v4c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-4c1.66 0 3-1.34 3-3s-1.34-3-3-3zM7.5 11.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5S9.83 13 9 13s-1.5-.67-1.5-1.5zM16 17H8v-2h8v2zm-1-4c-.83 0-1.5-.67-1.5-1.5S14.17 10 15 10s1.5.67 1.5 1.5S15.83 13 15 13z",
+  effacerTout: "M12 2C6.47 2 2 6.47 2 12s4.47 10 10 10 10-4.47 10-10S17.53 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z"
+};
+const ic = (n, t = 16) => `<svg class="ic" viewBox="0 0 24 24" width="${t}" height="${t}" aria-hidden="true"><path d="${ICONES[n]}"/></svg>`;
+const AVATAR_USER = '<svg viewBox="0 0 32 32" width="32" height="32"><rect width="32" height="32" rx="6" fill="#2563EB"/><circle cx="16" cy="12" r="5" fill="#fff"/><path d="M6 27c1-6 5-9 10-9s9 3 10 9z" fill="#fff"/></svg>';
+
+/* ----- conteneurs ----- */
+function cols(p, w, al = "top") { const cs = w.map(() => []); p.push({cols: cs, w, al}); return cs; }
+function boite(p, cls, attrs = "") { const k = []; p.push({wrap: cls, kids: k, attrs}); return k; }
+function rendre(x) {
+  if (typeof x === "string") return x;
+  if (Array.isArray(x)) return x.map(rendre).join("");
+  if (x.cols) return `<div class="row al-${x.al}">${x.cols.map((c, i) => `<div class="col" style="flex:${x.w[i] ? x.w[i] + " 1 0" : "none"}">${rendre(c)}</div>`).join("")}</div>`;   // largeur 0 : colonne à la taille de son contenu (width="content")
+  return `<div class="${x.wrap}" ${x.attrs}>${rendre(x.kids)}</div>`;
+}
+/* ----- textes ----- */
+const aide = t => `<span class="tip" tabindex="0">${ic("aide")}<span class="tipbox">${esc(t)}</span></span>`;
+const titre = (p, t) => p.push(`<h1 class="title">${esc(t)}</h1>`);
+const sousTitre = (p, t, help) => p.push(`<h3 class="sub">${esc(t)}${help ? aide(help) : ""}</h3>`);
+const legende = (p, html) => p.push(`<div class="cap">${html}</div>`);
+const texte = (p, html) => p.push(`<div>${html}</div>`);
+const alerte = (p, genre, html) => p.push(`<div class="alert ${genre}">${html}</div>`);
+const separateur = p => p.push('<hr class="div">');
+const badge = (t, help) => help ? `<span class="tip" tabindex="0" style="color:inherit"><span class="badge">${esc(t)}</span><span class="tipbox">${esc(help)}</span></span>` : `<span class="badge">${esc(t)}</span>`;
+const codeEcrit = v => `<code class="inl">${esc(v)}</code>`;          // st.write(nombre)
+function metrique(p, lab, val, help) {
+  p.push(`<div class="metric"><div class="ml"><span class="t" title="${esc(lab)}">${esc(lab)}</span>${help ? aide(help) : ""}</div><div class="mv">${esc(val)}</div></div>`);
+}
+const label = (lab, help) => (lab ? `<div class="wlabel">${esc(lab)}${help ? aide(help) : ""}</div>` : "");
+/* ----- boutons ----- */
+function bouton(p, lab, fn, o = {}) {
+  const cls = ["btn", o.type || "", o.icone && !lab ? "icon" : "", o.petit ? "small" : "", o.large ? "stretch" : ""].join(" ");
+  const html = `<button class="${cls}" data-on="${on(fn)}" ${o.desactive ? "disabled" : ""} ${o.id ? `id="${o.id}"` : ""} ${o.aide ? `aria-label="${esc(o.aide)}"` : ""}>${o.icone ? ic(o.icone, o.petit ? 14 : 16) : ""}${lab ? `<span>${esc(lab)}</span>` : ""}</button>`;
+  p.push(o.aide && !o.desactive ? `<span class="tip" style="color:inherit;cursor:pointer;align-self:flex-start">${html}<span class="tipbox">${esc(o.aide)}</span></span>` : html);
+}
+/* ----- champs ----- */
+function choix(p, lab, options, cle, o = {}) {             // st.selectbox
+  let v = S.ui[cle];
+  if (!options.includes(v)) v = options[o.index || 0];
+  if (options.length) S.ui[cle] = v;
+  const fmt = o.fmt || (x => x);
+  p.push(`<div class="w">${label(lab, o.aide)}<select class="sel" id="w-${esc(cle)}" data-ch="${on(e => { S.ui[cle] = options[+e.target.value]; if (o.apres) o.apres(); })}" ${o.desactive || !options.length ? "disabled" : ""}>${options.length ? options.map((x, i) => `<option value="${i}" ${x === v ? "selected" : ""}>${esc(fmt(x))}</option>`).join("") : `<option>${esc(o.vide || "")}</option>`}</select></div>`);
+  return v;
+}
+function multi(p, lab, options, cle, defaut, o = {}) {      // st.multiselect
+  let v = cle in S.ui ? S.ui[cle] : defaut;
+  v = v.filter(x => options.includes(x)); S.ui[cle] = v;
+  const fmt = o.fmt || (x => x), ouvert = S.pop === "ms:" + cle, reste = options.filter(x => !v.includes(x));
+  const puces = v.map(x => `<span class="chip" title="${esc(fmt(x))}">${esc(fmt(x))}<b data-on="${on(() => { S.ui[cle] = S.ui[cle].filter(y => y !== x); S.pop = null; })}">×</b></span>`).join("");
+  p.push(`<div class="w">${label(lab)}<div class="ms popwrap" style="display:block"><div class="msbox" data-on="${on(() => { S.pop = ouvert ? null : "ms:" + cle; })}">${puces || '<span class="msph">Choisir des options</span>'}<span class="msctl">${v.length ? `<span data-on="${on(() => { S.ui[cle] = []; })}" title="Tout effacer">${ic("effacerTout", 16)}</span>` : ""}${ic("bas", 20)}</span></div>${ouvert ? `<div class="msdrop">${reste.length ? reste.map(x => `<div data-on="${on(() => { S.ui[cle] = [...S.ui[cle], x]; S.pop = "ms:" + cle; })}">${esc(fmt(x))}</div>`).join("") : '<div class="vide">Aucun résultat</div>'}</div>` : ""}</div></div>`);
+  return v;
+}
+function segmente(p, lab, options, cle, defaut, o = {}) {   // st.segmented_control (un clic sur l'option active la désélectionne)
+  const v = cle in S.ui ? S.ui[cle] : defaut, fmt = o.fmt || (x => x);
+  p.push(`<div class="w">${label(lab, o.aide)}<div class="seg">${options.map(x => `<button class="${x === v ? "on" : ""}" data-on="${on(() => { S.ui[cle] = x === v ? null : x; })}">${esc(fmt(x))}</button>`).join("")}</div></div>`);
+  return v;
+}
+function caseACocher(p, lab, cle, defaut) {
+  const v = ui(cle, defaut); S.ui[cle] = v;
+  p.push(`<label class="chk"><input type="checkbox" ${v ? "checked" : ""} data-ch="${on(e => { S.ui[cle] = e.target.checked; })}"><span>${esc(lab)}</span></label>`);
+  return v;
+}
+function nombreSaisi(p, lab, cle, defaut, o = {}) {        // st.number_input
+  let v = ui(cle, defaut); S.ui[cle] = v;
+  const pas = o.pas || 1, mini = o.min ?? -Infinity, maj = x => { S.ui[cle] = Math.max(mini, +(x).toFixed(6)); };
+  p.push(`<div class="w">${label(lab)}<div class="num"><input id="w-${esc(cle)}" type="text" inputmode="decimal" value="${esc(fmtG(v))}" data-ch="${on(e => { const x = parseFloat(e.target.value.replace(",", ".")); if (!isNaN(x)) maj(x); })}"><button data-on="${on(() => maj(S.ui[cle] - pas))}" aria-label="Moins">−</button><button data-on="${on(() => maj(S.ui[cle] + pas))}" aria-label="Plus">+</button></div></div>`);
+  return v;
+}
+function zoneTexte(p, lab, cle, o = {}) {                   // st.text_area (valeur prise en compte à la sortie du champ)
+  const v = ui(cle, o.defaut || ""); S.ui[cle] = v;
+  p.push(`<div class="w">${label(lab)}<textarea class="ta" id="w-${esc(cle)}" style="height:${o.hauteur || 94}px" placeholder="${esc(o.placeholder || "")}" data-in="${on(e => { S.ui[cle] = e.target.value; })}" data-ch="${on(() => {})}">${esc(v)}</textarea></div>`);
+  return v;
+}
+function expandeur(p, lab, cle) {                          // st.expander : contenu rendu seulement s'il est ouvert
+  const ouvert = !!S.ui[cle], k = [];
+  p.push(`<div class="exp ${ouvert ? "open" : ""}"><div class="eh" data-on="${on(() => { S.ui[cle] = !ouvert; })}">${ic(ouvert ? "bas" : "droite", 18)}<span>${lab}</span></div>`, ouvert ? {wrap: "eb v", kids: k, attrs: ""} : "", "</div>");
+  return k;
+}
+function popover(p, lab, cle, o = {}) {                     // st.popover
+  const ouvert = S.pop === "pop:" + cle, k = [];
+  p.push(`<div class="popwrap"><button class="btn ${o.icone && !lab ? "icon" : ""}" data-on="${on(() => { S.pop = ouvert ? null : "pop:" + cle; })}" ${o.aide ? `title="${esc(o.aide)}"` : ""}>${o.icone ? ic(o.icone) : ""}${lab ? `<span>${esc(lab)}</span>${ic("bas", 16)}` : ""}</button>`, ouvert ? {wrap: "pop v " + (o.droite ? "right" : ""), kids: k, attrs: ""} : "", "</div>");
+  return k;
+}
+function tableau(p, df, o = {}) {                          // st.dataframe
+  const num = df.cols.map((c, i) => df.rows.length && df.rows.every(r => !nn(r[i]) || typeof r[i] === "number") && df.rows.some(r => nn(r[i])));
+  p.push(`<div class="df" style="${o.hauteur ? `max-height:${o.hauteur}px` : ""}"><table><thead><tr>${df.cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${df.rows.map(r => `<tr>${r.map((v, i) => `<td class="${num[i] ? "n" : ""}">${cellule(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+}
+function onglets(p, noms, cle) {
+  const actif = noms.includes(S.ui[cle]) ? S.ui[cle] : noms[0];
+  p.push(`<div class="tabs" role="tablist">${noms.map(n => `<button role="tab" aria-selected="${n === actif}" class="${n === actif ? "on" : ""}" data-on="${on(() => { S.ui[cle] = n; })}">${esc(n)}</button>`).join("")}</div>`);
+  return actif;
+}
+function message(p, role, avatar) {                        // st.chat_message
+  const k = [];
+  p.push(`<div class="chat ${role}"><div class="av ${role}">${avatar}</div>`, {wrap: "chatbody v", kids: k, attrs: ""}, "</div>");
+  return k;
+}
+const avatarClaude = () => ic("robot", 22);
+/* Petit moteur Markdown (réponses simulées) : les titres # à #### sont ramenés au niveau 5. */
+function markdown(t) {
+  const enLigne = s => esc(s).replace(/`([^`]+)`/g, "<code class=\"inl\">$1</code>").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[\s(])_(.+?)_(?=$|[\s.,)])/g, "$1<i>$2</i>");
+  const out = []; let liste = null, code = null;
+  const fermer = () => { if (liste) { out.push(`</${liste}>`); liste = null; } };
+  for (const l of t.split("\n")) {
+    if (code !== null) { if (l.startsWith("```")) { out.push(`<pre class="code">${esc(code.join("\n"))}</pre>`); code = null; } else code.push(l); continue; }
+    if (l.startsWith("```")) { fermer(); code = []; continue; }
+    let m;
+    if ((m = l.match(/^\s{0,3}#{1,6}\s+(.*)/))) { fermer(); out.push(`<h5>${enLigne(m[1])}</h5>`); }
+    else if ((m = l.match(/^\s*[-*]\s+(.*)/)) || (m = l.match(/^\s*\d+\.\s+(.*)/))) {
+      const g = /^\s*\d+\./.test(l) ? "ol" : "ul";
+      if (liste !== g) { fermer(); out.push(`<${g}>`); liste = g; }
+      out.push(`<li>${enLigne(m[1])}</li>`);
+    } else if (!l.trim()) fermer();
+    else { fermer(); out.push(`<p>${enLigne(l)}</p>`); }
+  }
+  fermer();
+  return `<div class="md">${out.join("")}</div>`;
+}
+/* Toasts et boîte de dialogue */
+function toast(t) {
+  const el = document.createElement("div");
+  el.className = "toast"; el.textContent = t;
+  document.getElementById("toasts").appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+function decider(action, msg) { try { action(); toast(msg); } catch (e) { toast(e.message); } }
+function ouvrirDialogue(titreD, corps) { S.dialog = {titre: titreD, corps}; }
+function allerA(page) {
+  if (S.page === "explorer" && page !== "explorer")          // Streamlit oublie l'état des widgets d'une page quittée
+    Object.keys(S.ui).filter(k => /^(source|version|resume)_/.test(k)).forEach(k => delete S.ui[k]);
+  S.page = page; S.pop = null; document.getElementById("mainwrap").scrollTop = 0;
+}
+
+/* =====================================================================
+   8. GRAPHIQUES SVG (dessinés à la main, style proche de Plotly dans Streamlit)
+   ===================================================================== */
+const PALETTE = ["#0068C9", "#83C9FF", "#FF2B2B", "#FFABAB", "#29B09D", "#7DEFA1", "#FF8700", "#FFD16A", "#6D3FC0", "#D5DAE5"];
+function graduations(min, max, n = 6) {
+  if (min === max) { min -= 1; max += 1; }
+  const brut = (max - min) / n, mag = 10 ** Math.floor(Math.log10(brut)), f = brut / mag;
+  const pas = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag, t = [];
+  for (let v = Math.ceil(min / pas - 1e-9) * pas; v <= max + pas * 1e-9; v += pas) t.push(+v.toFixed(10));
+  return {t, pas};
+}
+const txtGrad = (v, pas) => String(+v.toFixed(Math.max(0, -Math.floor(Math.log10(pas) + 1e-9)))).replace("-", "−");
+const etendre = (a, b, f = 0.06) => (a === b ? [a - 1, b + 1] : [a - (b - a) * f, b + (b - a) * f]);
+/** Cadre commun : axes, quadrillage horizontal, titres d'axes, légende ; `dessin(sx, sy, bande)` ajoute les marques. */
+function cadre(o) {
+  const W = 940, Hh = o.H || 420, L = 70, Rm = o.legende ? 170 : 20, T = o.titre ? 56 : 24, B = o.rotation ? 90 : 64;
+  const pw = W - L - Rm, ph = Hh - T - B;
+  const [y0, y1] = o.y, gy = graduations(y0, y1);
+  const sy = v => T + ph - (v - y0) / (y1 - y0) * ph;
+  let sx, bande = 0, axeX = "";
+  if (o.categories) {
+    bande = pw / o.categories.length;
+    sx = i => L + bande * (i + 0.5);
+    axeX = o.categories.map((c, i) => `<text x="${sx(i)}" y="${T + ph + 18}" text-anchor="middle">${esc(c)}</text>`).join("");
+  } else {
+    const [x0, x1] = o.x, gx = graduations(x0, x1, 8);
+    sx = v => L + (v - x0) / (x1 - x0) * pw;
+    axeX = gx.t.filter(v => v >= x0 && v <= x1).map(v => `<text x="${sx(v)}" y="${T + ph + 18}" text-anchor="middle">${txtGrad(v, gx.pas)}</text>`).join("");
+  }
+  const grille = gy.t.filter(v => v >= y0 - 1e-12 && v <= y1 + 1e-12).map(v => `<line x1="${L}" x2="${L + pw}" y1="${sy(v)}" y2="${sy(v)}" stroke="#E6EAF0"/><text x="${L - 8}" y="${sy(v) + 4}" text-anchor="end">${txtGrad(v, gy.pas)}</text>`).join("");
+  const leg = o.legende ? `<text x="${L + pw + 20}" y="${T + 8}" class="tt">${esc(o.titreLegende || "")}</text>` + o.legende.map((l, i) => `<circle cx="${L + pw + 26}" cy="${T + 30 + i * 22}" r="5" fill="${l.couleur}"/><text x="${L + pw + 38}" y="${T + 34 + i * 22}" class="tt">${esc(l.nom)}</text>`).join("") : "";
+  return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img">${o.titre ? `<text x="4" y="26" class="ct">${esc(o.titre)}</text>` : ""}${grille}${axeX}${o.dessin(sx, sy, bande)}<text x="${L + pw / 2}" y="${Hh - 18}" text-anchor="middle" class="tt">${esc(o.xlab)}</text><text transform="translate(18 ${T + ph / 2}) rotate(-90)" text-anchor="middle" class="tt">${esc(o.ylab)}</text>${leg}</svg>`;
+}
+function nuage(res, xlab, ylab, serie, courbe) {
+  const xs = res.pts.map(p => p.x), ys = res.pts.map(p => p.y);
+  const groupes = serie ? [...new Set(res.pts.map(p => p.s))] : [null];
+  const couleur = g => PALETTE[groupes.indexOf(g) % PALETTE.length];
+  return cadre({x: etendre(Math.min(...xs), Math.max(...xs)), y: etendre(Math.min(...ys), Math.max(...ys), 0.08), xlab, ylab, titreLegende: serie, legende: serie ? groupes.map(g => ({nom: g, couleur: couleur(g)})) : null,
+    dessin: (sx, sy) => groupes.map(g => {
+      const pts = res.pts.filter(p => p.s === g), c = couleur(g);
+      const ligne = courbe ? `<polyline fill="none" stroke="${c}" stroke-width="2" points="${pts.map(p => `${sx(p.x)},${sy(p.y)}`).join(" ")}"/>` : "";
+      return ligne + pts.map(p => `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="${courbe ? 3.5 : 4}" fill="${c}"><title>${esc(xlab)} = ${fmtG(p.x)}\n${esc(ylab)} = ${fmtG(p.y)}${g !== null ? "\n" + esc(serie) + " = " + esc(g) : ""}</title></circle>`).join("");
+    }).join("")});
+}
+function histogramme(d, variable) {
+  const c = d.classes, ymax = Math.max(...c.map(k => k.effectif));
+  return cadre({x: [c[0].debut, c[c.length - 1].fin], y: [0, ymax * 1.05], xlab: variable, ylab: "Effectif",
+    dessin: (sx, sy) => c.map(k => `<rect x="${sx(k.debut)}" y="${sy(k.effectif)}" width="${Math.max(0, sx(k.fin) - sx(k.debut))}" height="${sy(0) - sy(k.effectif)}" fill="#0068C9"><title>${fmtG(k.debut)} – ${fmtG(k.fin)} : ${k.effectif}</title></rect>`).join("")});
+}
+function barres(cats, vals, xlab, ylab, titreG) {
+  const v = vals.map(x => (isNum(x) ? x : 0)), lo = Math.min(0, ...v), hi = Math.max(0, ...v);
+  return cadre({categories: cats.map(String), y: hi === lo ? [0, 1] : [lo - (hi - lo) * (lo < 0 ? 0.05 : 0), hi + (hi - lo) * 0.05], xlab, ylab, titre: titreG,
+    dessin: (sx, sy, b) => v.map((x, i) => `<rect x="${sx(i) - b * 0.4}" y="${sy(Math.max(0, x))}" width="${b * 0.8}" height="${Math.abs(sy(0) - sy(x))}" fill="#0068C9"><title>${esc(cats[i])} : ${isNum(vals[i]) ? fmtG(vals[i]) : "—"}</title></rect>`).join("")});
+}
+const RDBU = [[5, 48, 97], [33, 102, 172], [67, 147, 195], [146, 197, 222], [209, 229, 240], [247, 247, 247], [253, 219, 199], [244, 165, 130], [214, 96, 77], [178, 24, 43], [103, 0, 31]];
+function couleurRdBu(r) {                                   // échelle « RdBu_r » : −1 bleu, +1 rouge
+  const t = (r + 1) / 2 * 10, i = Math.min(9, Math.floor(t)), f = t - i;
+  return `rgb(${RDBU[i].map((c, k) => Math.round(c + (RDBU[i + 1][k] - c) * f)).join(",")})`;
+}
+function carteChaleur(M, sel) {
+  const n = sel.length, gauche = Math.min(260, 20 + 6.6 * Math.max(...sel.map(s => s.length))), W = 940, Cb = 70;
+  const cw = (W - gauche - Cb - 10) / n, ch = Math.max(20, Math.min(90, 320 / n)), T = 10, hgrid = ch * n;
+  const bas = 30 + 4.4 * Math.max(...sel.map(s => s.length)), Hh = T + hgrid + bas;
+  let s = "";
+  sel.forEach((a, i) => {
+    s += `<text x="${gauche - 8}" y="${T + ch * i + ch / 2 + 4}" text-anchor="end">${esc(a)}</text>`;
+    sel.forEach((b, j) => {
+      const r = M[a][b], x = gauche + cw * j, y = T + ch * i;
+      s += `<rect x="${x}" y="${y}" width="${cw}" height="${ch}" fill="${r === null ? "#fff" : couleurRdBu(r)}"><title>${esc(a)} ↔ ${esc(b)} : ${r === null ? "—" : r.toFixed(2)}</title></rect>`;
+      if (r !== null && cw > 26) s += `<text x="${x + cw / 2}" y="${y + ch / 2 + 4}" text-anchor="middle" style="fill:${Math.abs(r) > 0.6 ? "#fff" : "#182334"};font-size:11px">${r.toFixed(2)}</text>`;
+    });
+    s += `<text transform="translate(${gauche + cw * i + cw / 2} ${T + hgrid + 14}) rotate(40)" text-anchor="start">${esc(a)}</text>`;
+  });
+  const gx = W - Cb + 16, gh = hgrid;
+  for (let k = 0; k < 40; k++) s += `<rect x="${gx}" y="${T + gh * k / 40}" width="14" height="${gh / 40 + 0.5}" fill="${couleurRdBu(1 - 2 * k / 39)}"/>`;
+  [1, 0.5, 0, -0.5, -1].forEach((v, k) => { s += `<text x="${gx + 20}" y="${T + gh * k / 4 + 4}">${String(v).replace("-", "−")}</text>`; });
+  return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" style="overflow:visible">${s}</svg>`;
+}
+
+/* =====================================================================
+   9. PAGES
+   ===================================================================== */
+const MESSAGE_AUCUNE_CAMPAGNE = "Aucune campagne trouvée. Ajoutez un dossier de résultats dans <code class=\"inl\">donnees/</code> puis cliquez sur Actualiser.";
+const prepDe = camp => new Preparation(camp);
+
+/* ---------- 9.1 Récupérer les données (vues/donnees.py) ---------- */
+function pageDonnees(p, camp) {
+  titre(p, "Récupérer les données");
+  if (!camp) return alerte(p, "info", MESSAGE_AUCUNE_CAMPAGNE);
+  const C = CAMPAGNES[camp], n = compter(C), tabs = C.tableaux, prep = prepDe(camp), c = cols(p, [1, 1, 1, 1]);
+  metrique(c[0], "Documents", n[DOCUMENT], "Notices, images et PDF : consultables, jamais source d'analyse.");
+  metrique(c[1], "Données disponibles", Object.keys(tabs).length, "Fichiers .csv ou .txt lus comme tableau (au moins 2 colonnes et 1 ligne).");
+  metrique(c[2], "Lignes", Object.values(tabs).reduce((s, t) => s + t.lignes, 0), "Somme des lignes des tableaux exploitables.");
+  metrique(c[3], "Erreurs de lecture", n[ERREUR], "Fichiers vides ou illisibles. Les autres fichiers restent utilisables.");
+  const ax = prep.nbAExaminer;
+  sousTitre(p, "Données disponibles");
+  const noms = Object.keys(tabs), cle = "apercu_tableau_" + camp;
+  if (!noms.length) alerte(p, "info", "Aucun tableau exploitable dans cette campagne.");
+  else {
+    const parLigne = Math.min(noms.length, 6);                   // jusqu'à six cartes par ligne
+    for (let d = 0; d < noms.length; d += parLigne) {
+      const cartes = cols(p, Array(parLigne).fill(1));
+      noms.slice(d, d + parLigne).forEach((nom, i) => {
+        const t = tabs[nom], k = boite(cartes[i], "card v");
+        texte(k, `<b style="font-weight:600">${esc(nom)}</b>`);
+        legende(k, `${esc(t.chemin)}<br>${t.lignes} lignes · ${t.cols.length} colonnes`);
+        bouton(k, "Aperçu", () => { S.ui[cle] = nom; }, {icone: "oeil", large: true, type: S.ui[cle] === nom ? "primary" : ""});
+      });
+    }
+    const ch = S.ui[cle];
+    if (ch && tabs[ch]) {                                         // aucun message tant qu'aucune carte n'est choisie
+      const t = tabs[ch];
+      tableau(p, {cols: t.cols, rows: t.df.rows.slice(0, 20)});
+      legende(p, `${esc(ch)} : ${Math.min(20, t.lignes)} premières lignes sur ${t.lignes}. Aperçu en lecture seule.`);
+    }
+  }
+  separateur(p);
+  const inv = expandeur(p, "Inventaire des fichiers", "inv_" + camp);
+  tableau(inv, {cols: ["Fichier", "Statut", "Taille", "Contenu"], rows: C.fichiers.map(f => [f.chemin, f.statut, taille(f.taille), contenuFichier(f)])});
+  documentsTexte(C).forEach(doc => bouton(inv, "Lire : " + doc.chemin, () => ouvrirDialogue("Document", k => { legende(k, esc(doc.chemin)); k.push(`<pre class="code">${esc(doc.texte)}</pre>`); })));
+  if (ax) {                                                          // encadré en bas de page, bouton à droite
+    const k = boite(p, "card v"), c2 = cols(k, [4, 1], "center");
+    texte(c2[0], `<b style="font-weight:600">${ax} proposition(s) à examiner</b> · association de tableaux ou valeur invalide.`);
+    bouton(c2[1], "Examiner les propositions", () => allerA("preparer"), {type: "primary", large: true});
+  }
+}
+
+/* ---------- 9.2 Préparer les données (vues/preparer.py) ---------- */
+const TITRES_ASSO = ["Table principale", "Colonne clé", "Table secondaire", "Colonne clé", "Relation", "", ""];
+function entetes(p, w, titres = TITRES_ASSO) { const c = cols(p, w); w.forEach((_, i) => { if (titres[i]) c[i].push(`<div class="th">${esc(titres[i])}</div>`); }); }
+function enteteCarte(k, html, fnFermer, aideFermer) {
+  const c = cols(k, [20, 1], "center");
+  texte(c[0], html);
+  bouton(c[1], "", fnFermer, {icone: "fermer", petit: true, aide: aideFermer});
+}
+function ouvrirFormulaire(prep, camp, a) {
+  for (const ch of prep.chemins()) { delete S.ui[`form_cp_${camp}_${ch}`]; delete S.ui[`form_cs_${camp}_${ch}`]; }
+  const ch = prep.chemins();
+  if (a) {
+    Object.assign(S.ui, {[`form_p_${camp}`]: a.principale, [`form_s_${camp}`]: a.secondaire, [`form_cp_${camp}_${a.principale}`]: a.cle_principale, [`form_cs_${camp}_${a.secondaire}`]: a.cle_secondaire, ["formulaire_" + camp]: a.id});
+  } else Object.assign(S.ui, {[`form_p_${camp}`]: ch[0], [`form_s_${camp}`]: ch[1], ["formulaire_" + camp]: ""});
+}
+function associationsSection(p, prep, camp) {
+  sousTitre(p, "Associations de tables", "Une association rapproche deux tableaux par une colonne commune. Aucune ligne de la table principale n'est supprimée ni dupliquée.");
+  if (prep.associations.length) {                              // associations confirmées : une ligne chacune
+    const w = [3, 2, 3, 2, 2, 1, 1];
+    entetes(p, w);
+    for (const a of prep.associations) {
+      const c = cols(p, w, "center");
+      texte(c[0], esc(prep.nomDe(a.principale))); texte(c[1], esc(a.cle_principale));
+      texte(c[2], esc(prep.nomDe(a.secondaire))); texte(c[3], esc(a.cle_secondaire));
+      texte(c[4], badge(RELATIONS[a.relation], `Origine : ${a.origine === "manuelle" ? "créée manuellement" : "proposition acceptée"}.`));
+      bouton(c[5], "", () => ouvrirFormulaire(prep, camp, a), {icone: "modifier", aide: "Modifier cette association"});
+      bouton(c[6], "", () => decider(() => prep.annulerAssociation(a.id), "Rapprochement annulé."), {icone: "fermer", aide: "Annuler ce rapprochement (les tableaux ne sont plus associés)"});
+    }
+  }
+  const cartes = prep.cartes;
+  for (const carte of cartes) {                                // propositions de rapprochement
+    const k = boite(p, "card v");
+    let o = carte.options[0];
+    if (carte.options.length > 1) {
+      const lib = segmente(k, "Clé de rapprochement", carte.options.map(x => x.libelle), `cle_${camp}_${carte.identifiant}`, null);
+      o = carte.options.find(x => x.libelle === lib) || null;
+    }
+    const [ta, tb] = carte.titre.split(" + "), e = o ? o.evaluation : null;
+    enteteCarte(k, `<b style="font-weight:600">Proposition de rapprochement</b> · table ${esc(ta)} + table ${esc(tb)}${e ? ` (relation ${RELATIONS[e.relation]})` : ""}`,
+      () => decider(() => prep.refuserCarte(carte), "Proposition écartée."), "Ne pas associer ces tableaux");
+    const w = [3, 2, 3, 2, 2];
+    entetes(k, w);
+    const c = cols(k, w, "center");
+    [o ? o.nom_principale : "—", o ? o.cle_principale : "—", o ? o.nom_secondaire : "—", o ? o.cle_secondaire : "—"].forEach((v, i) => texte(c[i], esc(v)));
+    texte(c[4], e ? badge(RELATIONS[e.relation], "Proposition détectée automatiquement.") : "—");
+    if (!o) legende(k, "Choisissez la clé de rapprochement pour afficher le détail.");
+    const det = expandeur(k, "Détails du rapprochement", `det_${camp}_${carte.identifiant}`);
+    if (!o) legende(det, "Aucune clé choisie.");
+    else {
+      let phrase = `Table principale <b>${esc(o.nom_principale)}</b> (clé ${esc(o.cle_principale)}) · table secondaire <b>${esc(o.nom_secondaire)}</b> (clé ${esc(o.cle_secondaire)}). `;
+      phrase += e.relation === "1-1" ? `Une ligne de ${esc(o.nom_secondaire)} par ligne de ${esc(o.nom_principale)}.` : `Jusqu'à ${e.max_par_cle} lignes de ${esc(o.nom_secondaire)} par ${esc(o.cle_principale)} : mesures répétées, aucune ligne de ${esc(o.nom_principale)} n'est dupliquée.`;
+      texte(det, phrase);
+      const m = cols(det, [1, 1, 1]);
+      metrique(m[0], "Lignes conservées", e.conservees, "Lignes de la table principale : aucune n'est supprimée ni dupliquée.");
+      metrique(m[1], "Associées", e.associees, "Lignes de la table principale dont la clé existe dans la table secondaire.");
+      metrique(m[2], "Sans correspondance", e.sans_correspondance, "Lignes de la table principale sans ligne correspondante : leurs colonnes associées restent vides.");
+      texte(det, `Clés : ${esc(o.nom_principale)}.${esc(o.cle_principale)} ↔ ${esc(o.nom_secondaire)}.${esc(o.cle_secondaire)}`);
+      texte(det, `Valeurs de ${esc(o.nom_secondaire)} absentes de ${esc(o.nom_principale)} : ${e.secondaires_absentes}`);
+    }
+    bouton(k, "Associer ces tableaux", () => decider(() => prep.confirmerOption(o), "Tableaux associés."), {type: "primary", desactive: !o});
+  }
+  if (!cartes.length && !prep.associations.length) legende(p, "Aucune association évidente n'a été détectée. Vous pouvez en créer une.");
+  if (S.ui["formulaire_" + camp] !== undefined) formulaireAssociation(p, prep, camp);
+  else bouton(p, "＋ Créer une association", () => ouvrirFormulaire(prep, camp));
+}
+function formulaireAssociation(p, prep, camp) {                 // création ou modification : même disposition qu'une proposition
+  const edition = S.ui["formulaire_" + camp], ch = prep.chemins(), nom = c => prep.nomDe(c);
+  const k = boite(p, "card v");
+  enteteCarte(k, `<b style="font-weight:600">${edition ? "Modifier l'association" : "Créer une association"}</b>`, () => { delete S.ui["formulaire_" + camp]; }, "Annuler");
+  const erreurs = []; k.push(erreurs);                         // erreur éventuelle : au-dessus des sélecteurs
+  const c = cols(k, [3, 2, 3, 2], "bottom");
+  const pc = choix(c[0], "Table principale", ch, `form_p_${camp}`, {fmt: nom});
+  const cp = choix(c[1], "Colonne clé", prep.tableau(pc).cols, `form_cp_${camp}_${pc}`);
+  const sc = choix(c[2], "Table secondaire", ch, `form_s_${camp}`, {fmt: nom});
+  const cs = choix(c[3], "Colonne clé", prep.tableau(sc).cols, `form_cs_${camp}_${sc}`);
+  const tp = prep.tableau(pc), ts = prep.tableau(sc), ev = evaluerAssociation(tp, cp, ts, cs);
+  const ex = prep.associationDePaire(pc, sc), bloque = !!ex && ex.id !== edition;
+  if (bloque) alerte(erreurs, "error", "Ces tableaux sont déjà associés.");
+  else if (!ev.ok) {
+    alerte(erreurs, "error", esc(ev.message));
+    if (ev.code === "INVERSER") bouton(erreurs, "Inverser les tables", () => Object.assign(S.ui, {[`form_p_${camp}`]: sc, [`form_s_${camp}`]: pc, [`form_cp_${camp}_${sc}`]: cs, [`form_cs_${camp}_${pc}`]: cp}));
+  }
+  if (ev.ok && !bloque) {
+    const abs = ev.secondaires_absentes ? ` · ${ev.secondaires_absentes} valeur(s) de ${esc(ts.nom)} absente(s) de ${esc(tp.nom)}` : "";
+    alerte(k, "success", `Relation ${RELATIONS[ev.relation]} · ${ev.conservees} lignes conservées · ${ev.associees} associées · ${ev.sans_correspondance} sans correspondance${abs}`);
+  }
+  bouton(k, edition ? "Enregistrer la modification" : "Créer l'association", () => { decider(() => prep.enregistrerAssociation(pc, cp, sc, cs, "manuelle", edition || null), "Association enregistrée."); delete S.ui["formulaire_" + camp]; }, {type: "primary", desactive: bloque || !ev.ok});
+}
+function correctionsSection(p, prep, camp) {
+  sousTitre(p, "Valeurs invalides", "Une valeur invalide (par exemple un code « pas de mesure ») est remplacée par une cellule vide dans les données corrigées uniquement. Les données d'origine ne sont jamais modifiées.");
+  const props = prep.propositionsCorrections;
+  if (prep.corrections.length) {                               // corrections actives : un tableau, une ligne par règle
+    const w = [3, 4, 2, 2, 2, 1];
+    entetes(p, w, ["Tableau", "Colonnes", "Valeur", "Cellules", "Origine", ""]);
+    for (const c of prep.corrections) {
+      const r = cols(p, w, "center");
+      texte(r[0], esc(prep.nomDe(c.tableau))); texte(r[1], esc(c.colonnes.join(", "))); texte(r[2], esc(c.valeur));
+      texte(r[3], codeEcrit(prep.cellulesCorrection(c)));
+      texte(r[4], badge(c.origine || "manuelle", "Appliquée aux données corrigées uniquement."));
+      bouton(r[5], "", () => decider(() => prep.retirerCorrection(c), "Correction retirée."), {icone: "fermer", aide: "Retirer cette correction"});
+    }
+  }
+  props.forEach(pr => {                                        // propositions de valeurs invalides : même format que les rapprochements
+    const k = boite(p, "card v");
+    enteteCarte(k, `<b style="font-weight:600">Proposition de valeur invalide</b> · table ${esc(pr.nom_court)} (valeur ${pr.valeur})`, () => decider(() => prep.ignorerCorrection(pr), "Proposition ignorée."), "Ignorer cette proposition");
+    const w = [3, 4, 2, 2];
+    entetes(k, w, ["Tableau", "Colonnes", "Valeur", "Cellules concernées"]);
+    const r = cols(k, w, "center");
+    texte(r[0], esc(pr.nom_court)); texte(r[1], esc(pr.colonnes.join(", "))); texte(r[2], esc(pr.valeur)); texte(r[3], codeEcrit(pr.cellules));
+    bouton(k, "Appliquer aux données corrigées", () => decider(() => prep.appliquerCorrection(pr), "Correction appliquée."), {type: "primary"});
+  });
+  if (!props.length && !prep.corrections.length) legende(p, "Aucune valeur invalide déclarée.");
+  const cle = "decl_ouvert_" + camp;
+  if (S.ui[cle]) declarer(p, prep, camp, cle);
+  else bouton(p, "＋ Déclarer une valeur invalide", () => { S.ui[cle] = true; });
+  if (props.length || prep.corrections.length) bouton(p, "Vérifier la qualité", () => { S.ui["onglet_" + camp] = "Qualité"; allerA("explorer"); });
+}
+function declarer(p, prep, camp, cle) {
+  const k = boite(p, "card v");
+  enteteCarte(k, '<b style="font-weight:600">Déclarer une valeur invalide</b>', () => { delete S.ui[cle]; }, "Annuler");
+  const cand = prep.chemins().filter(c => colonnesNumeriques(prep.tableau(c)).length);
+  if (!cand.length) return legende(k, "Aucune colonne numérique disponible.");
+  const c = cols(k, [3, 3, 2], "bottom");
+  const ch = choix(c[0], "Tableau", cand, "decl_t_" + camp, {fmt: x => prep.nomDe(x)});
+  const col = choix(c[1], "Colonne numérique", colonnesNumeriques(prep.tableau(ch)), `decl_c_${camp}_${ch}`);
+  const v = nombreSaisi(c[2], "Valeur", "decl_v_" + camp, 0, {pas: 0.01});
+  const n = compterCellules(prep.tableau(ch), col, normaliser(v));
+  if (n) alerte(k, "success", `${n} cellule(s) concernée(s) dans ${esc(prep.nomDe(ch))} (${esc(col)}).`);
+  else legende(k, "Aucune cellule concernée par cette valeur.");
+  bouton(k, "Ajouter la règle", () => { decider(() => prep.declarerCorrection(ch, col, v), "Règle ajoutée."); delete S.ui[cle]; }, {type: "primary", desactive: !n});
+}
+function identifiantsSection(p, prep, camp) {
+  sousTitre(p, "Identifiants d'essais", "L'identifiant d'un tableau est une colonne à valeurs uniques (un essai par ligne). Il sert au Comparateur et au masquage des identifiants dans Questionner.");
+  const id = prep.identifiants;
+  if (Object.keys(id).length) {
+    const w = [4, 4, 2];
+    entetes(p, w, ["Tableau", "Identifiant", "Origine"]);
+    for (const ch of prep.chemins()) if (id[ch]) {
+      const as = String(id[ch].origine).startsWith("association"), r = cols(p, w, "center");
+      texte(r[0], esc(prep.nomDe(ch))); texte(r[1], esc(id[ch].colonne));
+      texte(r[2], badge(as ? "association" : "déclaré", as ? "Issu d'une association confirmée." : "Défini à la main."));
+    }
+  } else legende(p, "Aucun identifiant d'essai défini.");
+  const cle = "ident_ouvert_" + camp;
+  if (!S.ui[cle]) return bouton(p, "＋ Ajouter un identifiant d'essai", () => { S.ui[cle] = true; });
+  const k = boite(p, "card v");
+  enteteCarte(k, '<b style="font-weight:600">Définir un identifiant d\'essai</b>', () => { delete S.ui[cle]; }, "Annuler");
+  const cand = prep.chemins().filter(c => prep.colonnesIdentifiantes(c).length);
+  if (!cand.length) return legende(k, "Aucune colonne à valeurs uniques disponible.");
+  const c = cols(k, [4, 4], "bottom");
+  const ch = choix(c[0], "Tableau", cand, "ident_t_" + camp, {fmt: x => prep.nomDe(x)});
+  const col = choix(c[1], "Colonne à valeurs uniques", prep.colonnesIdentifiantes(ch), `ident_c_${camp}_${ch}`);
+  bouton(k, "Définir", () => { decider(() => prep.definirIdentifiant(ch, col), "Identifiant défini."); delete S.ui[cle]; }, {type: "primary"});
+}
+function ecarteesSection(p, prep) {
+  const as = prep.groupesRefusAssociations(), vs = prep.groupesRefusCorrections();
+  if (!as.length && !vs.length) return;
+  sousTitre(p, "Propositions écartées");
+  const w = [2, 7, 1];
+  entetes(p, w, ["Type", "Proposition", ""]);
+  as.forEach(([t, ch]) => { const r = cols(p, w, "center"); texte(r[0], "Association"); texte(r[1], esc(t)); bouton(r[2], "", () => decider(() => prep.reexaminerAssociation(ch), "Proposition à nouveau proposée."), {icone: "reexaminer", aide: "Réexaminer cette proposition"}); });
+  vs.forEach(([l, ch]) => { const r = cols(p, w, "center"); texte(r[0], "Valeur invalide"); texte(r[1], esc(l)); bouton(r[2], "", () => decider(() => prep.reexaminerCorrection(ch), "Proposition à nouveau proposée."), {icone: "reexaminer", aide: "Réexaminer cette proposition"}); });
+}
+function pagePreparer(p, camp) {
+  titre(p, "Préparer les données");
+  if (!camp) return alerte(p, "info", MESSAGE_AUCUNE_CAMPAGNE);
+  const prep = prepDe(camp);
+  if (Object.keys(prep.tableaux).length >= 2) associationsSection(p, prep, camp);
+  correctionsSection(p, prep, camp);
+  identifiantsSection(p, prep, camp);
+  ecarteesSection(p, prep);
+  separateur(p);
+  const h = expandeur(p, "Historique des décisions", "hist_" + camp);
+  if (!prep.profil.journal.length) legende(h, "Aucune décision enregistrée.");
+  [...prep.profil.journal].reverse().forEach(e => texte(h, `${esc(e.date)} — ${esc(e.texte)}`));
+  bouton(p, "Explorer les données", () => allerA("explorer"), {type: "primary"});
+}
+
+/* ---------- 9.3 Explorer les données (vues/explorer.py) ---------- */
+const MSG = {
+  xy_mesures: "Au moins deux variables numériques sont nécessaires. Choisissez une autre source ou associez des tableaux dans Préparer.",
+  xy_vide: "Aucun point exploitable pour les axes choisis.",
+  aucune_mesure: "Aucune variable numérique dans cette source.",
+  id_vide: "Aucun identifiant unique dans cette source.",
+  id_detail: "La vue détaillée contient plusieurs lignes par essai : utilisez la vue « une ligne par… (mesures résumées) » ou l'onglet Agrégations.",
+  id_declarer: "Déclarez une colonne identifiant dans Préparer › Identifiants d'essais.",
+  comparateur_vide: "Ajoutez au moins un essai et une mesure.",
+  correlations_vide: "Au moins deux mesures numériques variables sont nécessaires.",
+  agregations_vide: "Aucune colonne de regroupement. Un regroupement nécessite une colonne texte (50 valeurs au plus) ou entière (20 valeurs au plus), par exemple une configuration ou un capteur."
+};
+function ongletTableaux(p, camp, sd, src) {
+  const c = cols(p, [30, 0], "bottom"), cle = `rech_${camp}_${sd.id}`, q = ui(cle, "");
+  c[0].push(`<div class="search">${ic("loupe")}<input class="inp" id="w-${esc(cle)}" placeholder="Rechercher" aria-label="Rechercher" value="${esc(q)}" data-in="${on(e => { S.ui[cle] = e.target.value; })}" data-ch="${on(() => {})}"></div>`);
+  const f = filtrer(src.df, q);
+  bouton(c[1], "", () => telecharger("export.csv", exporterCSV(f), "text/csv;charset=utf-8"), {icone: "telecharger", aide: "Télécharger le CSV (toutes les lignes filtrées)"});
+  tableau(p, f);
+  legende(p, `${sepMilliers(f.rows.length)} ligne(s) filtrée(s) · export : toutes les lignes filtrées, version ${src.version.toLowerCase()}`);
+}
+function ongletGraphiques(p, camp, sd, src, pr) {
+  const ch = mesures(src, pr);
+  if (ch.length < 2) return alerte(p, "info", MSG.xy_mesures);
+  const d = axesParDefaut(src, pr), k = `${camp}_${sd.id}`, c = cols(p, [1, 1, 1, 1]);
+  const x = choix(c[0], "Axe horizontal (X)", ch, "x_" + k, {index: ch.indexOf(d[0])});
+  const y = choix(c[1], "Axe vertical (Y)", ch, "y_" + k, {index: ch.indexOf(d[1])});
+  const coul = colonnesCouleur(src, pr), couleur = choix(c[2], "Couleur / séries", ["Aucune", ...coul], "couleur_" + k, {desactive: !coul.length});
+  const trace = segmente(c[3], "Tracé", ["Points", "Courbe"], "trace_" + k, "Points") || "Points";
+  const serie = couleur === "Aucune" ? null : couleur, res = graphiqueXY(src.df, x, y, serie, trace);
+  if (!res.points) alerte(p, "info", MSG.xy_vide);
+  else p.push(nuage(res, x, y, serie, trace === "Courbe"));
+  legende(p, `${sepMilliers(res.points)} points tracés · ${sepMilliers(res.ignorees)} ligne(s) ignorée(s) (valeur manquante sur X ou Y)`);
+}
+function ongletDistributions(p, camp, sd, src, pr) {
+  const ch = mesures(src, pr);
+  if (!ch.length) return alerte(p, "info", MSG.aucune_mesure);
+  const ids = new Set(identifiantsPossibles(src, pr)), vars = mesuresVariables(src, pr).filter(m => ch.includes(m) && !ids.has(m));
+  const v = choix(p, "Variable", ch, `distribution_${camp}_${sd.id}`, {index: vars.length ? ch.indexOf(vars[0]) : 0});
+  const d = distribution(colonne(src.df, v));
+  if (d.effectif) p.push(histogramme(d, v));
+  const c = cols(p, [1, 1, 1, 1, 1, 1, 1]);
+  [["Effectif", d.effectif], ["Manquantes", d.manquantes], ["Minimum", d.minimum], ["Médiane", d.mediane], ["Moyenne", d.moyenne], ["Maximum", d.maximum], ["Écart-type", d.ecart_type]]
+    .forEach(([n, x], i) => metrique(c[i], n, nombre(x), n === "Écart-type" ? "Écart-type de l'échantillon (n − 1)." : null));
+  legende(p, `${d.atypiques} valeur(s) atypique(s) selon la règle de Tukey : information seulement, aucune exclusion.`);
+}
+function ongletComparateur(p, camp, sd, src, pr) {
+  const ids = identifiantsPossibles(src, pr);
+  if (!ids.length) return alerte(p, "info", MSG.id_vide + " " + (sd.genre === "detail" ? MSG.id_detail : MSG.id_declarer));
+  const k = `${camp}_${sd.id}`, c = cols(p, [2, 2, 3, 3]);         // les quatre choix sur une seule ligne
+  const ident = choix(c[0], "Identifiant", ids, "cmp_id_" + k);
+  const valeurs = colonne(src.df, ident), ref = choix(c[1], "Essai de référence", valeurs, `cmp_ref_${k}_${ident}`);
+  const pos = valeurs.indexOf(ref), suivants = [...valeurs.slice(pos + 1), ...valeurs.slice(0, pos)].slice(0, 3);
+  const essais = multi(c[2], "Essais comparés", valeurs.filter(v => v !== ref), `cmp_essais_${k}_${ident}`, suivants);
+  const cand = mesuresVariables(src, pr).filter(m => m !== ident), mes = multi(c[3], "Mesures", cand, "cmp_mesures_" + k, cand.slice(0, 2));
+  if (!essais.length || !mes.length) return alerte(p, "info", MSG.comparateur_vide);
+  const res = comparateur(src.df, ident, ref, essais, mes);
+  tableau(p, res);
+  const prem = res.rows.filter(r => r[1] === mes[0]);
+  p.push(barres(prem.map(r => r[0]), prem.map(r => r[5]), "Essai", "Écart relatif (%)", `Écart relatif · ${mes[0]}`));
+  legende(p, "Écart = valeur − référence · écart relatif = écart / |référence| × 100 ; cellule vide si la référence vaut 0 ou manque.");
+}
+function ongletCorrelations(p, camp, sd, src, pr) {
+  const vars = mesuresVariables(src, pr);
+  if (vars.length < 2) return alerte(p, "info", MSG.correlations_vide);
+  const sel = multi(p, "Mesures à afficher", vars, `corr_${camp}_${sd.id}`, vars.slice(0, 12)), res = correlations(src.df, vars);
+  if (sel.length >= 2) p.push(carteChaleur(res.matrice, sel));
+  else alerte(p, "info", "Sélectionnez au moins deux mesures à afficher.");
+  sousTitre(p, "Paires les plus corrélées", "Corrélation de Pearson, calculée sur les paires de valeurs renseignées. Une corrélation ne prouve pas une causalité.");
+  tableau(p, res.plusFortes);
+}
+function ongletAgregations(p, camp, sd, src, pr) {
+  const g = colonnesRegroupement(src, pr);
+  if (!g.length) return alerte(p, "info", MSG.agregations_vide);
+  const ch = mesures(src, pr);
+  if (!ch.length) return alerte(p, "info", MSG.aucune_mesure);
+  const k = `${camp}_${sd.id}`, groupe = choix(p, "Regrouper par", g, "agg_groupe_" + k), m = choix(p, "Mesure", ch, "agg_mesure_" + k);
+  const res = agregations(src.df, groupe, m);
+  tableau(p, res);
+  p.push(barres(res.rows.map(r => r[0]), res.rows.map(r => r[2]), "Groupe", "Moyenne · " + m));
+}
+function ongletQualite(p, prep, sd, src, pr, camp) {
+  const q = qualite(src.df, pr, src.invalidees), c = cols(p, [1, 1, 1]);
+  metrique(c[0], "Lignes", q.lignes);
+  metrique(c[1], "Lignes en double", q.doublons, "Lignes dont toutes les colonnes sont égales à celles d'une ligne précédente.");
+  metrique(c[2], "Valeurs invalidées", q.invalidees, "Cellules vidées par les corrections confirmées (version corrigée).");
+  const s = sentinelles(src.df);
+  if (s.length) {
+    alerte(p, "warning", "Valeurs à vérifier (souvent utilisées pour « pas de mesure ») : " + s.map(([col, v, n]) => `${fmtG(v)} dans ${esc(col)} (${sepMilliers(n)} cellule(s))`).join(" ; ") + ".");
+    const h = boite(p, "hrow");
+    texte(h, "Si elles sont invalides, déclarez-les comme");
+    bouton(h, "valeurs invalides", () => { S.ui["decl_ouvert_" + camp] = true; allerA("preparer"); }, {type: "tertiary", aide: "Ouvre Préparer › Valeurs invalides, formulaire de déclaration ouvert."});
+  }
+  const actives = prep.corrections.filter(k => sd.tableaux.includes(k.tableau));
+  legende(p, actives.length ? "Corrections confirmées : " + actives.map(k => `valeur ${k.valeur} dans ${esc(prep.nomDe(k.tableau))} (${esc(k.colonnes.join(", "))})`).join(" ; ") : "Aucune règle de nettoyage confirmée.");
+  tableau(p, q.colonnes);
+  legende(p, "Valeurs atypiques selon la règle de Tukey : information seulement, aucune exclusion.");
+}
+function pageExplorer(p, camp) {
+  titre(p, "Explorer les données");
+  if (!camp) return alerte(p, "info", MESSAGE_AUCUNE_CAMPAGNE);
+  const prep = prepDe(camp);
+  if (!Object.keys(prep.tableaux).length) return alerte(p, "info", "Aucun tableau exploitable dans cette campagne.");
+  const sources = prep.sources(), ids = sources.map(s => s.id), c = cols(p, [4, 2, 2, 1, 1, 1], "bottom");
+  const id = choix(c[0], "Quelles données analyser ?", ids, "source_" + camp, {index: ids.indexOf(prep.sourceParDefaut().id), fmt: i => sources.find(s => s.id === i).libelle});
+  const sd = sources.find(s => s.id === id);
+  const version = segmente(c[1], "Type de données", [VERSION_ORIGINE, VERSION_CORRIGEE], "version_" + camp, VERSION_CORRIGEE, {
+    fmt: v => (v === VERSION_ORIGINE ? "Origine" : "Corrigées"),
+    aide: "Données d'origine : les fichiers lus tels quels. Données corrigées : les mêmes données, où les valeurs invalides confirmées dans Préparer sont remplacées par des cellules vides et donc ignorées des calculs. Aucune ligne n'est supprimée ni aucun fichier modifié. Sans correction confirmée, les deux versions sont identiques."
+  }) || VERSION_ORIGINE;
+  const resume = sd.genre === "resume" ? choix(c[2], "Comment résumer les mesures répétées ?", Object.keys(RESUMES), `resume_${camp}_${sd.id}`) : "Moyenne";
+  const src = prep.construireSource(sd, version, resume), pr = profilerDF(src.df);
+  if (sd.genre !== "tableau") legende(p, esc(src.synthese));
+  if (version === VERSION_CORRIGEE && !sd.tableaux.some(t => prep.aCorrection(t))) legende(p, "Aucune correction confirmée : version identique aux données d'origine.");
+  metrique(c[3], "Lignes", src.df.rows.length, "Nombre de lignes de la source affichée.");
+  metrique(c[4], "Variables", src.df.cols.length, "Nombre de colonnes de la source affichée.");
+  metrique(c[5], "Cellules vides", src.df.rows.reduce((s, r) => s + r.filter(v => !nn(v)).length, 0), "Cellules sans valeur dans la version affichée.");
+  const actif = onglets(p, ["Tableaux", "Graphiques X/Y", "Distributions", "Comparateur", "Corrélations", "Agrégations", "Qualité"], "onglet_" + camp);
+  const k = boite(p, "v");
+  ({"Tableaux": () => ongletTableaux(k, camp, sd, src), "Graphiques X/Y": () => ongletGraphiques(k, camp, sd, src, pr), "Distributions": () => ongletDistributions(k, camp, sd, src, pr),
+    "Comparateur": () => ongletComparateur(k, camp, sd, src, pr), "Corrélations": () => ongletCorrelations(k, camp, sd, src, pr), "Agrégations": () => ongletAgregations(k, camp, sd, src, pr),
+    "Qualité": () => ongletQualite(k, prep, sd, src, pr, camp)})[actif]();
+}
+
+/* ---------- 9.4 Questionner l'IA sur les données (vues/questionner.py) ---------- */
+const kq = (n, camp) => `q_${n}_${camp}`, kc = (camp, ch) => `q_cols_${camp}_${ch}`;
+function initialiser(camp, prep) {                           // valeurs initiales du composeur
+  const d = {msg: "", tabs: [], mode: MODE_RESUME, debut: 1, fin: 20, noms: false, colonnes: false, ids: true, hist: true};
+  for (const [n, v] of Object.entries(d)) if (!(kq(n, camp) in S.ui)) S.ui[kq(n, camp)] = v;
+  S.ui[kq("tabs", camp)] = S.ui[kq("tabs", camp)].filter(t => prep.par[t]);
+  for (const ch of S.ui[kq("tabs", camp)]) if (!(kc(camp, ch) in S.ui)) S.ui[kc(camp, ch)] = [...prep.tableau(ch).cols];
+}
+function viderBrouillon(camp) {
+  Object.keys(S.ui).filter(k => k.startsWith(`q_cols_${camp}_`)).forEach(k => delete S.ui[k]);
+  ["msg", "tabs", "mode", "debut", "fin"].forEach(n => delete S.ui[kq(n, camp)]);
+}
+const historiquePlat = conv => conv.flatMap(m => [{role: "user", texte: m.question_transmise}, {role: "assistant", texte: m.reponse}]);
+function etatComposeur(camp) {
+  const conv = S.conv[camp] || [];
+  return {
+    question: S.ui[kq("msg", camp)], selection: S.ui[kq("tabs", camp)].map(t => [t, [...(S.ui[kc(camp, t)] || [])]]),
+    mode: S.ui[kq("mode", camp)] || MODE_RESUME, debut: Math.trunc(S.ui[kq("debut", camp)]), fin: Math.trunc(S.ui[kq("fin", camp)]),
+    inclure_historique: !!S.ui[kq("hist", camp)], historique: historiquePlat(conv),
+    masquer_noms: S.ui[kq("noms", camp)], masquer_colonnes: S.ui[kq("colonnes", camp)], remplacer_identifiants: S.ui[kq("ids", camp)],
+    aliases: S.aliases[camp] || nouveauxAlias()
+  };
+}
+function retirerDonnees(camp) {
+  Object.keys(S.ui).filter(k => k.startsWith(`q_cols_${camp}_`)).forEach(k => delete S.ui[k]);
+  S.ui[kq("tabs", camp)] = []; S.ui[kq("mode", camp)] = MODE_RESUME;
+}
+function suggestions(prep) {
+  const tabs = Object.values(prep.tableaux);
+  if (!tabs.length) return [];
+  const colsDe = Object.fromEntries(tabs.map(t => [t.chemin, [...t.cols]])), prem = tabs[0];
+  const s = [["Pistes d'analyse", "Quelles analyses me recommandes-tu pour comparer les essais de cette campagne ?", colsDe],
+    ["Contrôle qualité", `Quels contrôles qualité appliquer au tableau ${prem.nom} avant de l'analyser ?`, {[prem.chemin]: colsDe[prem.chemin]}]];
+  const ident = prep.identifiantDe(prem.chemin), cles = prep.clesAssociation(prem.chemin);
+  const mes = Object.entries(prem.profils).find(([c, p]) => p.numerique && c !== ident && !cles.has(c));
+  if (mes) {
+    const a = prep.associations[0], ch = a ? [a.principale, a.secondaire] : tabs.slice(0, 2).map(t => t.chemin);
+    s.push(["Facteurs d'influence", `Quelles variables semblent influencer ${mes[0]} et comment le vérifier ?`, Object.fromEntries(ch.map(c => [c, colsDe[c]]))]);
+  }
+  return s;
+}
+function demander(camp, prep, etat, res, texteEnvoye) {        // envoi : bulle d'attente puis réponse simulée
+  const t = texteEnvoye ?? res.texte;
+  S.demande[camp] = {texte: t, modifie: t !== res.texte, question: etat.question.trim(), question_transmise: res.question_transmise, tableaux: res.tableaux,
+    colonnes: res.colonnes, lignes: res.lignes, historique: res.historique, aliases: res.aliases, noms: etat.selection.filter(([, c]) => c.length).map(([ch]) => prep.nomDe(ch))};
+  S.scrollBas = true;
+  setTimeout(() => {
+    const d = S.demande[camp];
+    if (!d) return;
+    delete S.demande[camp];
+    (S.conv[camp] = S.conv[camp] || []).push({...d, octets: octets(d.texte), reponse: reponseSimulee(d, prep)});
+    S.aliases[camp] = d.aliases;
+    viderBrouillon(camp);
+    S.scrollBas = true;
+    rerun();
+  }, 1600);
+}
+function afficherMessage(p, m, i, camp) {
+  const u = message(p, "user", AVATAR_USER);
+  texte(u, esc(m.question));
+  const parts = [];
+  if (m.tableaux) parts.push(m.lignes ? `${m.tableaux} tableau(x) · ${m.lignes} lignes brutes` : `Résumé de ${m.tableaux} tableau(x)`);
+  if (m.historique) parts.push(`${m.historique} message(s) d'historique`);
+  if (m.modifie) parts.push("Texte modifié dans l'aperçu");
+  if (parts.length) legende(u, parts.join(" · "));
+  expandeur(u, `${m.tableaux ? "Données et prompt transmis" : "Prompt transmis"} · ${m.octets} octets`, `q_exp_${camp}_${i}`).push(`<pre class="code">${esc(m.texte)}</pre>`);
+  const a = message(p, "assistant", avatarClaude());
+  a.push(markdown(m.reponse));
+  popover(a, "⧉ Copier", `copier_${camp}_${i}`).push(`<pre class="code">${esc(m.reponse)}</pre>`);
+}
+function dialogueApercu(camp, prep, etat, res) {
+  const cleT = `q_apercu_${camp}_${S.ui["q_nonce_" + camp]}`;
+  if (!(cleT in S.ui)) S.ui[cleT] = res.texte;
+  ouvrirDialogue("Aperçu de l'envoi", k => {
+    const t = S.ui[cleT];
+    legende(k, `${res.tableaux} tableau(x) · ${res.colonnes} colonne(s) · ${res.lignes} ligne(s) brute(s) · ${res.historique} message(s) d'historique · ${sepMilliers(res.octets)} octets`);
+    texte(k, "Texte exact transmis à Claude Code. Une modification ici s'applique uniquement à un envoi depuis cette fenêtre ; la fermer l'abandonne.");
+    zoneTexte(k, "Texte transmis", cleT, {hauteur: 400});
+    texte(expandeur(k, "Consignes fixes ajoutées par l'application", "q_consignes"), esc(CONSIGNES));
+    let err = [...res.erreurs];
+    if (t !== res.texte) {
+      err = err.filter(e => !e.startsWith("Message trop volumineux"));
+      const o = octets(t);
+      if (!t.trim()) err.push(VIDE);
+      else if (o > PROMPT_MAX) err.push(`Message trop volumineux : ${o} octets sur ${sepMilliers(PROMPT_MAX)}. Retirez des colonnes ou des lignes.`);
+    }
+    if (err.length) alerte(k, "error", esc(err[0]));
+    const c = cols(k, [2, 2, 1, 2]);
+    popover(c[0], "⧉ Copier le prompt", "copier_prompt").push(`<pre class="code">${esc(t)}</pre>`);
+    bouton(c[1], "↓ Télécharger", () => telecharger("prompt.txt", S.ui[cleT], "text/plain;charset=utf-8"));
+    bouton(c[2], "Fermer", () => { S.dialog = null; });
+    bouton(c[3], "Envoyer à Claude Code", () => { S.dialog = null; demander(camp, prep, etat, res, S.ui[cleT]); }, {type: "primary", desactive: !!err.length});
+  });
+}
+function donneesAPartager(p, camp, prep, etat, res) {
+  const tabs = prep.chemins().length ? Object.values(prep.tableaux).map(t => t.chemin) : [];
+  const avant = S.ui[kq("tabs", camp)];
+  const sel = multi(p, "Tableaux", tabs, kq("tabs", camp), [], {fmt: c => `${prep.nomDe(c)} · ${prep.tableau(c).lignes} lignes`});
+  if (sel !== avant) sel.forEach(ch => { if (!(kc(camp, ch) in S.ui)) S.ui[kc(camp, ch)] = [...prep.tableau(ch).cols]; });
+  for (const ch of sel) multi(p, `Colonnes · ${prep.nomDe(ch)}`, prep.tableau(ch).cols, kc(camp, ch), [...prep.tableau(ch).cols]);
+  if (etat.selection.length) {
+    const mode = segmente(p, "Contenu à transmettre", MODES, kq("mode", camp), MODE_RESUME);
+    if (mode === MODE_PLAGE) {
+      const c = cols(p, [1, 1]);
+      nombreSaisi(c[0], "Première ligne", kq("debut", camp), 1, {min: 1});
+      nombreSaisi(c[1], "Dernière ligne incluse", kq("fin", camp), 20, {min: 1});
+    }
+    legende(p, `Limites : ${PLAGE_MAX} lignes au maximum par tableau en mode plage · ${sepMilliers(TOUTES_MAX)} lignes au maximum au total en mode « toutes les lignes » · message limité à ${sepMilliers(PROMPT_MAX)} octets.`);
+  } else legende(p, "Aucun tableau sélectionné : seul votre message (et l'historique s'il est inclus) sera transmis.");
+  sousTitre(p, "Confidentialité", "Le masquage remplace des libellés par des alias stables pendant toute la conversation. Il ne garantit pas l'anonymat des valeurs mesurées.");
+  caseACocher(p, "Masquer les noms de fichiers et de campagne", kq("noms", camp), false);
+  caseACocher(p, "Masquer les noms de colonnes", kq("colonnes", camp), false);
+  caseACocher(p, "Remplacer les identifiants", kq("ids", camp), true);
+  const concernes = [];
+  for (const [ch] of etat.selection) {
+    const s = new Set([prep.identifiantDe(ch), ...prep.clesAssociation(ch)].filter(Boolean));
+    [...s].sort(cmp).forEach(c => concernes.push(`${prep.nomDe(ch)}.${c}`));
+  }
+  legende(p, "Identifiants concernés : " + (concernes.length ? esc(concernes.join(", ")) : "aucun"));
+  p.push(`<div class="prog"><div style="width:${Math.min(100, res.octets / PROMPT_MAX * 100)}%"></div></div>`);
+  legende(p, `${sepMilliers(res.octets)} / ${sepMilliers(PROMPT_MAX)} octets · ${res.tableaux} tableau(x) · ${res.colonnes} colonne(s) · ${res.lignes} ligne(s) brute(s)`);
+  if (etat.selection.length) bouton(p, "Retirer les données", () => retirerDonnees(camp));
+}
+function pageQuestionner(p, camp) {
+  if (!camp) { titre(p, "Questionner l'IA sur les données"); return alerte(p, "info", MESSAGE_AUCUNE_CAMPAGNE); }
+  const prep = prepDe(camp), conv = S.conv[camp] || (S.conv[camp] = []);
+  initialiser(camp, prep);
+  const etat = etatComposeur(camp), res = composer(etat, prep), bloquantes = res.erreurs.filter(e => e !== VIDE);
+  // 1. Titre et contrôles compacts
+  const t = cols(p, [24, 0, 0], "bottom");
+  titre(t[0], "Questionner l'IA sur les données");
+  if (conv.length) bouton(popover(t[1], "", "effacer_" + camp, {icone: "corbeille", aide: "Effacer la conversation", droite: true}), "Confirmer l'effacement", () => {
+    S.conv[camp] = []; S.aliases[camp] = nouveauxAlias(); delete S.demande[camp]; viderBrouillon(camp); S.pop = null; toast("Conversation effacée.");
+  });
+  bouton(t[2], "", () => telecharger(`conversation_${camp}.md`, exporterMarkdown(camp, conv), "text/markdown;charset=utf-8"), {icone: "telecharger", aide: "Exporter la conversation (Markdown)", desactive: !conv.length});
+  if (conv.some(m => m.lignes)) legende(p, "L'export Markdown contient les prompts complets, y compris les lignes de données transmises.");
+  // 2. Conversation
+  const dem = S.demande[camp], box = boite(p, "convo autoscroll");
+  if (!conv.length && !dem) {
+    const a = message(box, "assistant", avatarClaude());
+    sousTitre(a, "Posez-moi vos questions");
+    legende(a, "Les analyses restent locales. Rien n'est transmis tant que vous ne cliquez pas sur « Envoyer à Claude Code ».");
+    const sg = suggestions(prep), c = cols(a, sg.map(() => 1));
+    sg.forEach(([lib, q, selection], i) => bouton(c[i], lib, () => {
+      retirerDonnees(camp); S.ui[kq("msg", camp)] = q; S.ui[kq("tabs", camp)] = Object.keys(selection);
+      for (const [ch, cs] of Object.entries(selection)) S.ui[kc(camp, ch)] = cs;
+    }));
+  }
+  conv.forEach((m, i) => afficherMessage(box, m, i, camp));
+  if (dem) {
+    texte(message(box, "user", AVATAR_USER), esc(dem.question));
+    message(box, "assistant", avatarClaude()).push('<div class="spin">Claude Code rédige sa réponse…</div>');
+  }
+  // 3. Composeur
+  const z = boite(p, dem ? "attente" : "");
+  const u = message(z, "user", AVATAR_USER);
+  zoneTexte(u, "Votre message", kq("msg", camp), {placeholder: "Posez une question ou poursuivez l'échange…"});
+  if (conv.length) caseACocher(u, `Inclure l'historique (${Math.min(etat.historique.length, HISTO_MAX)} derniers messages)`, kq("hist", camp), true);
+  const nb = etat.selection.length;
+  const indic = !nb ? "Aucune donnée jointe" : !res.lignes ? `<span class="blue">Résumé de ${nb} tableau(x)</span>` : `<span class="orange">${nb} tableau(x) · ${res.lignes} lignes brutes</span>`;
+  donneesAPartager(expandeur(u, `＋ Ajouter ou modifier les données à partager · ${indic}`, "q_donnees_" + camp), camp, prep, etat, res);
+  if (bloquantes.length) alerte(u, "error", esc(bloquantes[0]));
+  const h = boite(u, "hrow");
+  bouton(h, "Aperçu de l'envoi", () => {
+    S.ui["q_nonce_" + camp] = (S.ui["q_nonce_" + camp] || 0) + 1;
+    const e = etatComposeur(camp); dialogueApercu(camp, prep, e, composer(e, prep));
+  });
+  bouton(h, "Envoyer à Claude Code", () => {
+    const e = etatComposeur(camp), r = composer(e, prep);       // recalcul au moment du clic
+    if (r.erreurs.filter(x => x !== VIDE).length) return toast(r.erreurs.find(x => x !== VIDE));
+    if (r.erreurs.includes(VIDE)) return toast(VIDE);
+    demander(camp, prep, e, r);
+  }, {type: "primary", desactive: !!bloquantes.length || !!dem});
+}
+
+/* =====================================================================
+   10. COQUE — barre latérale, navigation, rendu et événements
+   ===================================================================== */
+const PAGES = {donnees: ["Récupérer les données", pageDonnees], preparer: ["Préparer les données", pagePreparer], explorer: ["Explorer les données", pageExplorer], questionner: ["Questionner l'IA sur les données", pageQuestionner]};
+function barreLaterale() {
+  const p = [];
+  p.push('<h1>Explorateur de données</h1>');
+  const noms = Object.keys(CAMPAGNES);
+  choix(p, "Campagne", noms, "campagne", {fmt: n => n.replace(/_/g, " "), vide: "Aucune campagne", apres: () => { S.campagne = S.ui.campagne; S.pop = null; }});
+  S.campagne = S.ui.campagne;
+  bouton(p, "↻ Actualiser", () => toast("Campagnes relues (données fictives inchangées)."));
+  const ax = S.campagne ? prepDe(S.campagne).nbAExaminer : 0;
+  if (ax) { texte(p, `<b style="font-weight:600">${ax} proposition(s) à examiner</b>`); bouton(p, "Examiner", () => allerA("preparer")); }
+  else texte(p, "Prêt pour l'exploration");
+  return `<div class="v">${rendre(p)}</div>`;
+}
+let sourisEnfoncee = false, rerunDiffere = false, enRendu = false, aRefaire = false;
+function rerun() {
+  if (enRendu) { aRefaire = true; return; }               // un « blur » pendant le remplacement du HTML : rendu refait ensuite
+  enRendu = true;
+  try { rendreTout(); } finally { enRendu = false; }
+  if (aRefaire) { aRefaire = false; setTimeout(rerun, 0); }
+}
+function rendreTout() {
+  H = [];
+  const actif = document.activeElement, idActif = actif && actif.id, curseur = actif && "selectionStart" in actif ? [actif.selectionStart, actif.selectionEnd] : null;
+  const convo = document.querySelector(".convo"), defil = convo ? convo.scrollTop : 0;
+  document.getElementById("sidebar").innerHTML = barreLaterale();
+  document.getElementById("topnav").innerHTML = Object.entries(PAGES).map(([k, [t]]) => `<a class="${S.page === k ? "on" : ""}" data-on="${on(() => allerA(k))}">${esc(t)}</a>`).join("") + '<span class="note">Maquette · données fictives · réponses de Claude simulées</span>';
+  const p = [];
+  PAGES[S.page][1](p, S.campagne);
+  document.getElementById("main").innerHTML = `<div class="v">${rendre(p)}</div>`;
+  const ov = document.getElementById("overlay");
+  if (S.dialog) {
+    const k = [];
+    S.dialog.corps(k);
+    ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true"><button class="x" aria-label="Fermer" data-on="${on(() => { S.dialog = null; })}">${ic("fermer", 20)}</button><h2>${esc(S.dialog.titre)}</h2><div class="v">${rendre(k)}</div></div>`;
+    ov.classList.add("on");
+  } else { ov.innerHTML = ""; ov.classList.remove("on"); }
+  const nc = document.querySelector(".convo");
+  if (nc) nc.scrollTop = S.scrollBas ? nc.scrollHeight : defil;
+  S.scrollBas = false;
+  if (idActif) { const el = document.getElementById(idActif); if (el) { el.focus(); if (curseur && "setSelectionRange" in el) try { el.setSelectionRange(...curseur); } catch (e) { /* champ sans curseur */ } } }
+}
+/* Événements délégués : data-on (clic), data-ch (changement), data-in (saisie sans rerun) */
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-on]");
+  if (S.pop && !e.target.closest(".popwrap") && !e.target.closest(".pop")) { S.pop = null; if (!t) return rerun(); }
+  if (e.target.id === "overlay") { S.dialog = null; return rerun(); }
+  if (!t || t.disabled) return;
+  e.preventDefault();
+  H[+t.dataset.on](e);
+  rerunDiffere = false;
+  rerun();
+});
+document.addEventListener("change", e => {
+  const t = e.target.closest("[data-ch]");
+  if (!t) return;
+  H[+t.dataset.ch](e);
+  if (sourisEnfoncee) rerunDiffere = true; else rerun();     // ne pas remplacer le bouton en cours de clic
+});
+document.addEventListener("input", e => { const t = e.target.closest("[data-in]"); if (t) H[+t.dataset.in](e); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && (S.dialog || S.pop)) { S.dialog = null; S.pop = null; rerun(); }
+  if (e.key === "Enter" && e.target.matches("input.inp,.num input")) e.target.dispatchEvent(new Event("change", {bubbles: true}));
+});
+document.addEventListener("mousedown", () => { sourisEnfoncee = true; });
+document.addEventListener("mouseup", () => setTimeout(() => { sourisEnfoncee = false; if (rerunDiffere) { rerunDiffere = false; rerun(); } }, 0));
+S.ui.campagne = S.campagne;
+rerun();
+</script>
+</body>
+</html>

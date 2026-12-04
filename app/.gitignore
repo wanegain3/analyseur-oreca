@@ -1,0 +1,12 @@
+# Secrets éventuels, propres au poste (aucune clé API requise pour ce projet)
+.streamlit/secrets.toml
+.env
+.env.*
+!.env.example
+
+# Artéfacts locaux générés
+.venv/
+__pycache__/
+.pytest_cache/
+profils/
+.claude/settings.local.json

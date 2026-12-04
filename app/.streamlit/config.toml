@@ -1,0 +1,28 @@
+# Thème natif Streamlit (aucun CSS). Modifier les couleurs ici si besoin.
+[theme]
+base = "light"
+primaryColor = "#2563EB"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F7FB"
+textColor = "#182334"
+font = "sans-serif"
+baseRadius = "0.5rem"
+borderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#ECF2FA"
+showSidebarBorder = true
+
+[theme.sidebar]
+backgroundColor = "#F4F7FB"
+
+# Accès local uniquement ; rechargement automatique à chaque enregistrement du code.
+[server]
+address = "127.0.0.1"
+runOnSave = true
+showEmailPrompt = false
+
+[browser]
+gatherUsageStats = false
+
+# Mode « developer » : barre d'outils et menu des trois points complets (y compris « Deploy »).
+[client]
+toolbarMode = "developer"

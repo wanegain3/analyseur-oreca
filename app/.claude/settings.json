@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "blockReadsOutsideWorkingDirectories": true,
+    "blockWritesOutsideWorkingDirectories": true,
+    "allow": [
+      "Bash(py -m venv .venv)",
+      "Bash(python -m venv .venv)",
+      "Bash(*python.exe -m venv .venv)",
+      "Bash(*python.exe\" -m venv .venv)",
+      "Bash(*python.exe -m pip install *)",
+      "Bash(*python.exe\" -m pip install *)",
+      "Bash(*python.exe -m pytest*)",
+      "Bash(*python.exe\" -m pytest*)",
+      "Bash(*python.exe -m explorateur.*)",
+      "Bash(*python.exe\" -m explorateur.*)",
+      "Bash(*python.exe --version)",
+      "Bash(py --version)",
+      "Bash(python --version)",
+      "PowerShell(py -m venv .venv)",
+      "PowerShell(python -m venv .venv)",
+      "PowerShell(*python.exe -m venv .venv)",
+      "PowerShell(*python.exe\" -m venv .venv)",
+      "PowerShell(*python.exe -m pip install *)",
+      "PowerShell(*python.exe\" -m pip install *)",
+      "PowerShell(*python.exe -m pytest*)",
+      "PowerShell(*python.exe\" -m pytest*)",
+      "PowerShell(*python.exe -m explorateur.*)",
+      "PowerShell(*python.exe\" -m explorateur.*)",
+      "PowerShell(*python.exe --version)",
+      "PowerShell(py --version)",
+      "PowerShell(python --version)"
+    ],
+    "deny": [
+      "Read(/.streamlit/secrets.toml)",
+      "Edit(/.streamlit/secrets.toml)",
+      "Read(/.env)",
+      "Read(/.env.*)",
+      "Edit(/.env)",
+      "Edit(/.env.*)",
+      "Edit(/donnees)",
+      "Edit(/donnees/**)"
+    ]
+  }
+}
