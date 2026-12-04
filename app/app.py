@@ -5,7 +5,7 @@ from functools import partial
 import streamlit as st
 
 from explorateur import config, inventaire, preparation
-from vues import donnees, explorer, ouvrir, preparer, questionner
+from vues import donnees, explorer, ouvrir, preparer, questionner, theme
 
 
 def creer_page(vue, nom: str, **options):
@@ -61,5 +61,7 @@ with st.sidebar:
             ouvrir("preparer")
     else:
         st.markdown("Prêt pour l'exploration")
+
+    theme.bouton()
 
 navigation.run()

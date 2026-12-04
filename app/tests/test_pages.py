@@ -165,7 +165,7 @@ def test_compteur_de_propositions(campagne):
 
     assert not app.exception
     assert app.sidebar.markdown[-1].value == "**1 proposition(s) à examiner**"
-    assert [b.label for b in app.sidebar.button] == ["↻ Actualiser", "Examiner"]
+    assert [b.label for b in app.sidebar.button] == ["↻ Actualiser", "Examiner", "Mode sombre"]
     assert any(b.label == "Examiner les propositions" for b in app.main.button)
 
     next(b for b in app.sidebar.button if b.label == "Examiner").click().run()
